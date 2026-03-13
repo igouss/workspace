@@ -20,14 +20,17 @@ Prototype deployed at `:7690` (behind Caddy at `/workspace`). Working features:
 - **Auth middleware** wired into all routes — user identity attached to request context
 - tasks.json auto-migrated to SQLite "workspace" project on first startup
 
-M001/S01 complete. Architecture now includes `modernc.org/sqlite` (pure Go, no CGO).
+M001/S02 complete. Project discovery, DB-backed project registry, and tmux session namespacing all live and tested.
 
 ## Architecture / Key Patterns
 
-- Go 1.25, zero external Go deps today (SQLite driver being added in M001)
-- `internal/manager` — tmux subprocess wrapper
+- Go 1.25, `modernc.org/sqlite` (pure Go, no CGO)
+- `internal/manager` — tmux subprocess wrapper; slug-based session namespacing (`{slug}_{session}`)
+- `internal/projects` — `Discover(root)` scans for `.git` dirs; returns `[]Project{Name, Path}`
 - `internal/kanban` — task store (JSON → SQLite in M001)
-- `internal/server` — HTTP mux, all routes
+- `internal/db` — SQLite layer: users, projects (S01+S02), tasks/labels (S03)
+- `internal/auth` — middleware: `Tailscale-User-Login` header → auto-provision user → attach to context
+- `internal/server` — HTTP mux; routes for sessions, tasks, projects
 - `web/index.html` — entire frontend, embedded via `//go:embed`, vanilla JS + fetch
 - Deploy: CMake pipeline (test → build → `systemctl --user restart workspace-manager`)
 - Auth: Caddy injects `Tailscale-User-Login` header for all tailnet requests
@@ -40,7 +43,7 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
 
 - [ ] M001: Full multi-project workspace — project switching, shared kanban, multi-user, full card detail, real-time updates
   - [x] S01: SQLite Foundation + Auth — complete
-  - [ ] S02: Project System
+  - [x] S02: Project System — complete
   - [ ] S03: Kanban v2 Backend
   - [ ] S04: Frontend v2
   - [ ] S05: Real-Time SSE

@@ -53,7 +53,7 @@ This milestone is complete only when all are true:
 - [x] **S01: SQLite Foundation + Auth** `risk:medium` `depends:[]`
   > After this: SQLite schema is live, user identity is auto-provisioned from the Tailscale header on every request, and `go test ./...` passes with the new data layer. The server correctly attaches an authenticated user to every request context.
 
-- [ ] **S02: Project System** `risk:low` `depends:[S01]`
+- [x] **S02: Project System** `risk:low` `depends:[S01]`
   > After this: GET /workspace/api/projects lists git repos from ~/IdeaProjects/. Terminal sessions are namespaced per project. Switching project URL param changes which sessions are visible in the API.
 
 - [ ] **S03: Kanban v2 Backend** `risk:low` `depends:[S01,S02]`

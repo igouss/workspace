@@ -50,8 +50,14 @@ func main() {
 		log.Fatal("kanban store:", err)
 	}
 
+	home, err := os.UserHomeDir()
+	if err != nil {
+		log.Fatal("cannot determine home dir:", err)
+	}
+	projectsRoot := filepath.Join(home, "IdeaProjects")
+
 	mgr := manager.New()
-	srv := server.New(mgr, indexHTML, store)
+	srv := server.New(mgr, indexHTML, store, database, projectsRoot)
 	handler := auth.Middleware(database)(srv)
 
 	log.Printf("Listening on :%s", *port)

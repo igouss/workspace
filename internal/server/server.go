@@ -2,29 +2,44 @@ package server
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"workspace-manager/internal/db"
 	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
+	"workspace-manager/internal/projects"
 )
 
 type Server struct {
-	mgr       *manager.Manager
-	store     *kanban.Store
-	indexHTML []byte
-	mux       *http.ServeMux
+	mgr          *manager.Manager
+	store        *kanban.Store
+	indexHTML    []byte
+	mux          *http.ServeMux
+	db           *db.DB
+	projectsRoot string
 }
 
-func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store) *Server {
+func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *db.DB, projectsRoot string) *Server {
 	s := &Server{
-		mgr:       mgr,
-		store:     store,
-		indexHTML: indexHTML,
-		mux:       http.NewServeMux(),
+		mgr:          mgr,
+		store:        store,
+		indexHTML:    indexHTML,
+		mux:          http.NewServeMux(),
+		db:           database,
+		projectsRoot: projectsRoot,
 	}
 	s.mux.HandleFunc("/workspace", s.handleIndex)
 	s.mux.HandleFunc("/workspace/", s.handleWorkspace)
+
+	// Project/session routes — Go 1.22 method+pattern syntax
+	s.mux.HandleFunc("GET /workspace/api/projects", s.handleProjects)
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/sessions", s.handleProjectSessions)
+	s.mux.HandleFunc("POST /workspace/api/projects/{name}/sessions", s.handleProjectSessions)
+	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/sessions/{session}", s.handleProjectSession)
+
 	return s
 }
 
@@ -99,6 +114,106 @@ func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveIndex(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html")
 	w.Write(s.indexHTML)
+}
+
+// handleProjects handles GET /workspace/api/projects.
+// Discovers git repos under projectsRoot, upserts each into the DB,
+// and returns [{name, path, active}] where active is true when
+// the repo name matches the ?active= query param.
+func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
+	discovered, err := projects.Discover(s.projectsRoot)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	activeName := r.URL.Query().Get("active")
+
+	type projectJSON struct {
+		Name   string `json:"name"`
+		Path   string `json:"path"`
+		Active bool   `json:"active"`
+	}
+
+	result := make([]projectJSON, 0, len(discovered))
+	for _, p := range discovered {
+		if _, err := s.db.FindOrCreateProject(p.Name, p.Path); err != nil {
+			log.Printf("projects: FindOrCreateProject %s: %v", p.Name, err)
+			// warn and continue — do not 500 the request
+		}
+		result = append(result, projectJSON{
+			Name:   p.Name,
+			Path:   p.Path,
+			Active: p.Name == activeName,
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(result)
+}
+
+// handleProjectSessions handles GET and POST /workspace/api/projects/{name}/sessions.
+func (s *Server) handleProjectSessions(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	switch r.Method {
+	case http.MethodGet:
+		sessions, err := s.mgr.ListForProject(name)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(sessions)
+
+	case http.MethodPost:
+		var req struct {
+			Name string `json:"name"`
+			Cwd  string `json:"cwd"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if req.Name == "" {
+			http.Error(w, "name required", http.StatusBadRequest)
+			return
+		}
+		// If cwd is empty, try to find the project path from discovery
+		if req.Cwd == "" {
+			if discovered, err := projects.Discover(s.projectsRoot); err == nil {
+				for _, p := range discovered {
+					if p.Name == name {
+						req.Cwd = p.Path
+						break
+					}
+				}
+			}
+		}
+		session, err := s.mgr.CreateForProject(name, req.Name, req.Cwd)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(session)
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleProjectSession handles DELETE /workspace/api/projects/{name}/sessions/{session}.
+func (s *Server) handleProjectSession(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	session := r.PathValue("session")
+
+	if err := s.mgr.DeleteForProject(name, session); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {

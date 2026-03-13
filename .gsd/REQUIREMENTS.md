@@ -12,8 +12,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S02
 - Supporting slices: M001/S04
-- Validation: mapped
-- Notes: Discovery is git repos only (presence of .git dir). Active project stored in URL param (`?project=name`).
+- Validation: advanced (S02 — discovery + DB + API live; frontend switch pending S04)
+- Notes: Discovery is git repos only (presence of .git dir). Active project stored in URL param (`?project=name`). GET /workspace/api/projects live with active flag.
 
 ### R002 — Per-Project Kanban Board
 - Class: primary-user-loop
@@ -34,8 +34,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S02
 - Supporting slices: M001/S04
-- Validation: mapped
-- Notes: Namespacing via tmux session name prefix: `{project-slug}:{session-name}`
+- Validation: advanced (S02 — session namespace API live; full integration pending S04)
+- Notes: Namespacing via tmux session name prefix: `{slug}_{session_name}` (underscore, not colon — D014). Session CRUD routes live.
 
 ### R004 — Multi-User Support
 - Class: core-capability
@@ -166,9 +166,9 @@ This file is the explicit capability and coverage contract for the project.
 
 | ID | Class | Status | Primary owner | Supporting | Proof |
 |---|---|---|---|---|---|
-| R001 | primary-user-loop | active | M001/S02 | M001/S04 | mapped |
+| R001 | primary-user-loop | active | M001/S02 | M001/S04 | advanced (S02) |
 | R002 | primary-user-loop | active | M001/S03 | M001/S01, M001/S04 | mapped |
-| R003 | primary-user-loop | active | M001/S02 | M001/S04 | mapped |
+| R003 | primary-user-loop | active | M001/S02 | M001/S04 | advanced (S02) |
 | R004 | core-capability | active | M001/S01 | M001/S03, M001/S04 | validated (S01) |
 | R005 | core-capability | active | M001/S01 | none | validated (S01) |
 | R006 | primary-user-loop | active | M001/S04 | M001/S03 | mapped |
@@ -186,4 +186,5 @@ This file is the explicit capability and coverage contract for the project.
 - Active requirements: 10
 - Mapped to slices: 10
 - Validated: 3 (R004, R005, R009 — S01 contract tests)
+- Advanced (backend proved, frontend pending): 2 (R001, R003 — S02 APIs live)
 - Unmapped active requirements: 0
