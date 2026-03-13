@@ -15,10 +15,12 @@ Prototype deployed at `:7690` (behind Caddy at `/workspace`). Working features:
 - Single-project Kanban board (4 columns: planning/in_progress/testing/done)
 - Task CRUD (create, update, delete, drag-and-drop between columns)
 - "Send to terminal" — sends task text to a tmux session
-- JSON-backed store (`~/.local/share/workspace-manager/tasks.json`)
-- No auth awareness, no multi-user, no project switching
+- **SQLite-backed store** (`~/.local/share/workspace-manager/data.db`) — WAL mode, FK enforcement
+- **User auto-provisioning** from `Tailscale-User-Login` header on every request; `dev@local` fallback
+- **Auth middleware** wired into all routes — user identity attached to request context
+- tasks.json auto-migrated to SQLite "workspace" project on first startup
 
-Architecture: single-binary, embedded HTML frontend (`web/index.html`), zero Go external dependencies, `mattn/go-sqlite3` to be added.
+M001/S01 complete. Architecture now includes `modernc.org/sqlite` (pure Go, no CGO).
 
 ## Architecture / Key Patterns
 
@@ -37,3 +39,8 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
 ## Milestone Sequence
 
 - [ ] M001: Full multi-project workspace — project switching, shared kanban, multi-user, full card detail, real-time updates
+  - [x] S01: SQLite Foundation + Auth — complete
+  - [ ] S02: Project System
+  - [ ] S03: Kanban v2 Backend
+  - [ ] S04: Frontend v2
+  - [ ] S05: Real-Time SSE

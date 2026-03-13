@@ -50,7 +50,7 @@ This milestone is complete only when all are true:
 
 ## Slices
 
-- [ ] **S01: SQLite Foundation + Auth** `risk:medium` `depends:[]`
+- [x] **S01: SQLite Foundation + Auth** `risk:medium` `depends:[]`
   > After this: SQLite schema is live, user identity is auto-provisioned from the Tailscale header on every request, and `go test ./...` passes with the new data layer. The server correctly attaches an authenticated user to every request context.
 
 - [ ] **S02: Project System** `risk:low` `depends:[S01]`

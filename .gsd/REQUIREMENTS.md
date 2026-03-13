@@ -45,8 +45,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S01
 - Supporting slices: M001/S03, M001/S04
-- Validation: mapped
-- Notes: SQLite handles concurrent access via WAL mode
+- Validation: validated
+- Notes: SQLite handles concurrent access via WAL mode. Validated in S01: FindOrCreate idempotency + WAL mode proven via contract tests.
 
 ### R005 — User Auto-Provisioning
 - Class: core-capability
@@ -56,8 +56,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S01
 - Supporting slices: none
-- Validation: mapped
-- Notes: `Tailscale-User-Login` is the canonical identity. Caddy guarantees this header for all tailnet requests. Localhost bypass uses `dev@local`.
+- Validation: validated
+- Notes: `Tailscale-User-Login` is the canonical identity. Caddy guarantees this header for all tailnet requests. Localhost bypass uses `dev@local`. Validated in S01: header extraction, dev@local fallback, name derivation proven via contract tests.
 
 ### R006 — Card Detail Modal
 - Class: primary-user-loop
@@ -100,8 +100,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: inferred
 - Primary owning slice: M001/S01
 - Supporting slices: none
-- Validation: mapped
-- Notes: File at `~/.local/share/workspace-manager/data.db`. Migration: existing tasks.json tasks auto-migrated to the "workspace" project on first startup.
+- Validation: validated
+- Notes: File at `~/.local/share/workspace-manager/data.db`. Migration: existing tasks.json tasks auto-migrated to the "workspace" project on first startup. Validated in S01: WAL mode, FK enforcement, 5-table schema, atomic migration all proven via contract tests.
 
 ### R010 — Real-Time Board Updates
 - Class: core-capability
@@ -169,12 +169,12 @@ This file is the explicit capability and coverage contract for the project.
 | R001 | primary-user-loop | active | M001/S02 | M001/S04 | mapped |
 | R002 | primary-user-loop | active | M001/S03 | M001/S01, M001/S04 | mapped |
 | R003 | primary-user-loop | active | M001/S02 | M001/S04 | mapped |
-| R004 | core-capability | active | M001/S01 | M001/S03, M001/S04 | mapped |
-| R005 | core-capability | active | M001/S01 | none | mapped |
+| R004 | core-capability | active | M001/S01 | M001/S03, M001/S04 | validated (S01) |
+| R005 | core-capability | active | M001/S01 | none | validated (S01) |
 | R006 | primary-user-loop | active | M001/S04 | M001/S03 | mapped |
 | R007 | primary-user-loop | active | M001/S03 | M001/S04 | mapped |
 | R008 | primary-user-loop | active | M001/S03 | M001/S04 | mapped |
-| R009 | quality-attribute | active | M001/S01 | none | mapped |
+| R009 | quality-attribute | active | M001/S01 | none | validated (S01) |
 | R010 | core-capability | active | M001/S05 | M001/S04 | mapped |
 | R011 | differentiator | deferred | none | none | unmapped |
 | R012 | differentiator | deferred | none | none | unmapped |
@@ -185,5 +185,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 10
 - Mapped to slices: 10
-- Validated: 0
+- Validated: 3 (R004, R005, R009 — S01 contract tests)
 - Unmapped active requirements: 0
