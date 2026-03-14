@@ -959,3 +959,311 @@ func TestProjectEvents_SSE(t *testing.T) {
 		t.Fatal("timeout: no SSE event received within 2s")
 	}
 }
+
+// ── T02: archive + parent_child + SSE tests ───────────────────────────────────
+
+// TestProjectTasks_Create_NewFields verifies POST response includes parent_id:null,
+// archived:false, child_count:0 after T02 wiring.
+func TestProjectTasks_Create_NewFields(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	if _, err := database.FindOrCreateProject("myproj", "/tmp/myproj"); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	resp, err := http.Post(ts.URL+"/workspace/api/projects/myproj/tasks", "application/json",
+		strings.NewReader(`{"title":"New Task","status":"planning"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST tasks: got %d, want 201", resp.StatusCode)
+	}
+
+	var task struct {
+		ParentID   interface{} `json:"parent_id"`
+		Archived   bool        `json:"archived"`
+		ChildCount int         `json:"child_count"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&task); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if task.ParentID != nil {
+		t.Errorf("parent_id: got %v, want null", task.ParentID)
+	}
+	if task.Archived {
+		t.Error("archived: got true, want false")
+	}
+	if task.ChildCount != 0 {
+		t.Errorf("child_count: got %d, want 0", task.ChildCount)
+	}
+}
+
+// TestProjectTasks_Archive verifies the archive round-trip:
+// PUT archive:true → excluded from default GET → visible in GET?include_archived=true.
+func TestProjectTasks_Archive(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	if _, err := database.FindOrCreateProject("myproj", "/tmp/myproj"); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	// 1. Create a task
+	createResp, err := http.Post(ts.URL+"/workspace/api/projects/myproj/tasks", "application/json",
+		strings.NewReader(`{"title":"Archive Me","status":"planning"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		ID     int64  `json:"id"`
+		Title  string `json:"title"`
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(createResp.Body).Decode(&created); err != nil {
+		t.Fatalf("decode create: %v", err)
+	}
+	createResp.Body.Close()
+
+	// 2. PUT archived:true — response must have archived:true
+	putBody := `{"title":"Archive Me","description":"","status":"planning","archived":true}`
+	req, _ := http.NewRequest(http.MethodPut,
+		ts.URL+"/workspace/api/projects/myproj/tasks/"+strconv.FormatInt(created.ID, 10),
+		strings.NewReader(putBody))
+	req.Header.Set("Content-Type", "application/json")
+	putResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if putResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT task: got %d, want 200", putResp.StatusCode)
+	}
+	var updated struct {
+		Archived bool `json:"archived"`
+	}
+	if err := json.NewDecoder(putResp.Body).Decode(&updated); err != nil {
+		t.Fatalf("decode PUT response: %v", err)
+	}
+	putResp.Body.Close()
+	if !updated.Archived {
+		t.Error("PUT response: archived should be true")
+	}
+
+	// 3. GET tasks (no param) — task must NOT appear in list
+	listResp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []struct {
+		ID int64 `json:"id"`
+	}
+	json.NewDecoder(listResp.Body).Decode(&tasks)
+	listResp.Body.Close()
+	for _, task := range tasks {
+		if task.ID == created.ID {
+			t.Error("archived task appears in default GET list (should be hidden)")
+		}
+	}
+
+	// 4. GET tasks?include_archived=true — task IS in list with archived:true
+	listArchResp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks?include_archived=true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var archivedTasks []struct {
+		ID       int64 `json:"id"`
+		Archived bool  `json:"archived"`
+	}
+	json.NewDecoder(listArchResp.Body).Decode(&archivedTasks)
+	listArchResp.Body.Close()
+
+	found := false
+	for _, task := range archivedTasks {
+		if task.ID == created.ID {
+			found = true
+			if !task.Archived {
+				t.Error("task in include_archived list has archived:false, want true")
+			}
+		}
+	}
+	if !found {
+		t.Errorf("archived task (id=%d) not found in ?include_archived=true list", created.ID)
+	}
+}
+
+// TestProjectTasks_ParentChild verifies child_count and parent_id wiring:
+// POST parent → POST child → PUT child with parent_id → GET list has parent.child_count=1.
+func TestProjectTasks_ParentChild(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	if _, err := database.FindOrCreateProject("myproj", "/tmp/myproj"); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	// 1. Create parent task
+	r1, err := http.Post(ts.URL+"/workspace/api/projects/myproj/tasks", "application/json",
+		strings.NewReader(`{"title":"Parent","status":"planning"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parent struct {
+		ID int64 `json:"id"`
+	}
+	json.NewDecoder(r1.Body).Decode(&parent)
+	r1.Body.Close()
+	if parent.ID == 0 {
+		t.Fatal("parent task ID is 0")
+	}
+
+	// 2. Create child task
+	r2, err := http.Post(ts.URL+"/workspace/api/projects/myproj/tasks", "application/json",
+		strings.NewReader(`{"title":"Child","status":"planning"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var child struct {
+		ID int64 `json:"id"`
+	}
+	json.NewDecoder(r2.Body).Decode(&child)
+	r2.Body.Close()
+	if child.ID == 0 {
+		t.Fatal("child task ID is 0")
+	}
+
+	// 3. PUT child with parent_id set to parent's ID
+	putBody := `{"title":"Child","description":"","status":"planning","parent_id":` + strconv.FormatInt(parent.ID, 10) + `}`
+	req, _ := http.NewRequest(http.MethodPut,
+		ts.URL+"/workspace/api/projects/myproj/tasks/"+strconv.FormatInt(child.ID, 10),
+		strings.NewReader(putBody))
+	req.Header.Set("Content-Type", "application/json")
+	putResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if putResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT child task: got %d, want 200", putResp.StatusCode)
+	}
+	var updatedChild struct {
+		ParentID   interface{} `json:"parent_id"`
+		ChildCount int         `json:"child_count"`
+	}
+	json.NewDecoder(putResp.Body).Decode(&updatedChild)
+	putResp.Body.Close()
+
+	// PUT response: child has parent_id set, child_count:0
+	if updatedChild.ParentID == nil {
+		t.Error("PUT response: child.parent_id should not be null after setting parent")
+	}
+	if updatedChild.ChildCount != 0 {
+		t.Errorf("PUT response: child.child_count: got %d, want 0", updatedChild.ChildCount)
+	}
+
+	// 4. GET tasks — parent has child_count:1; child has parent_id non-null, child_count:0
+	listResp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []struct {
+		ID         int64       `json:"id"`
+		ParentID   interface{} `json:"parent_id"`
+		ChildCount int         `json:"child_count"`
+	}
+	json.NewDecoder(listResp.Body).Decode(&tasks)
+	listResp.Body.Close()
+
+	for _, task := range tasks {
+		if task.ID == parent.ID {
+			if task.ChildCount != 1 {
+				t.Errorf("parent.child_count: got %d, want 1", task.ChildCount)
+			}
+		}
+		if task.ID == child.ID {
+			if task.ParentID == nil {
+				t.Error("child.parent_id should not be null in GET list")
+			}
+			if task.ChildCount != 0 {
+				t.Errorf("child.child_count: got %d, want 0", task.ChildCount)
+			}
+		}
+	}
+}
+
+// TestProjectTasks_ArchiveSSE verifies that PUT archive:true fires a task_updated SSE event
+// whose payload contains "archived":true.
+func TestProjectTasks_ArchiveSSE(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	if _, err := database.FindOrCreateProject("evtproj2", "/tmp/evtproj2"); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	// Create a task to archive
+	createResp, err := http.Post(ts.URL+"/workspace/api/projects/evtproj2/tasks", "application/json",
+		strings.NewReader(`{"title":"SSE Archive","status":"planning"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		ID int64 `json:"id"`
+	}
+	json.NewDecoder(createResp.Body).Decode(&created)
+	createResp.Body.Close()
+
+	dataLine := make(chan string, 1)
+
+	// Connect to SSE endpoint and watch for task_updated
+	go func() {
+		resp, err := http.Get(ts.URL + "/workspace/api/projects/evtproj2/events")
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data:") && strings.Contains(line, "task_updated") {
+				select {
+				case dataLine <- line:
+				default:
+				}
+				return
+			}
+		}
+	}()
+
+	// Give SSE goroutine a moment to register
+	time.Sleep(50 * time.Millisecond)
+
+	// PUT archived:true
+	putBody := `{"title":"SSE Archive","description":"","status":"planning","archived":true}`
+	req, _ := http.NewRequest(http.MethodPut,
+		ts.URL+"/workspace/api/projects/evtproj2/tasks/"+strconv.FormatInt(created.ID, 10),
+		strings.NewReader(putBody))
+	req.Header.Set("Content-Type", "application/json")
+	putResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	putResp.Body.Close()
+	if putResp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT task: got %d, want 200", putResp.StatusCode)
+	}
+
+	// Assert SSE task_updated event arrives with archived:true
+	select {
+	case line := <-dataLine:
+		if !strings.Contains(line, `"archived":true`) {
+			t.Errorf("SSE task_updated payload missing archived:true, got: %q", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout: no task_updated SSE event received within 2s")
+	}
+}

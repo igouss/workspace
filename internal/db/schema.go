@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 )
 
 const schemaSQL = `
@@ -54,9 +55,23 @@ CREATE TABLE IF NOT EXISTS task_labels (
 
 // applySchema creates all 5 tables if they don't already exist.
 // Safe to call on an existing database — all statements use IF NOT EXISTS.
+// Idempotent ALTER TABLE migrations follow; duplicate-column errors are silently skipped.
 func applySchema(db *sql.DB) error {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return fmt.Errorf("applySchema: %w", err)
+	}
+
+	migrations := []string{
+		`ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id)`,
+		`ALTER TABLE tasks ADD COLUMN archived  INTEGER NOT NULL DEFAULT 0`,
+	}
+	for _, m := range migrations {
+		if _, err := db.Exec(m); err != nil {
+			if strings.Contains(err.Error(), "duplicate column name") {
+				continue
+			}
+			return fmt.Errorf("applySchema migration: %w", err)
+		}
 	}
 	return nil
 }

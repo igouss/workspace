@@ -100,7 +100,7 @@ func TestListTasks(t *testing.T) {
 		t.Fatalf("CreateTask second: %v", err)
 	}
 
-	tasks, err := d.ListTasks(p.ID)
+	tasks, err := d.ListTasks(p.ID, false)
 	if err != nil {
 		t.Fatalf("ListTasks: %v", err)
 	}
@@ -156,7 +156,7 @@ func TestUpdateTask(t *testing.T) {
 	origUpdatedAt := task.UpdatedAt
 	time.Sleep(1100 * time.Millisecond)
 
-	updated, err := d.UpdateTask(task.ID, p.ID, "Updated", "new desc", "in_progress", nil, nil)
+	updated, err := d.UpdateTask(task.ID, p.ID, "Updated", "new desc", "in_progress", nil, nil, false, nil)
 	if err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
@@ -297,5 +297,193 @@ func TestSetTaskLabels(t *testing.T) {
 	labels, _ = d.GetTaskLabels(task.ID)
 	if len(labels) != 0 {
 		t.Fatalf("expected 0 labels after clear, got %d", len(labels))
+	}
+}
+
+func TestListTasks_IncludeArchived(t *testing.T) {
+	d := openTestDB(t)
+	p := createTestProject(t, d, "proj")
+
+	t1, err := d.CreateTask(p.ID, "Active", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask active: %v", err)
+	}
+	t2, err := d.CreateTask(p.ID, "Archived", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask archived: %v", err)
+	}
+
+	// Archive the second task directly.
+	if _, err := d.db.Exec(`UPDATE tasks SET archived = 1 WHERE id = ?`, t2.ID); err != nil {
+		t.Fatalf("archive task: %v", err)
+	}
+
+	// Default: exclude archived.
+	tasks, err := d.ListTasks(p.ID, false)
+	if err != nil {
+		t.Fatalf("ListTasks(false): %v", err)
+	}
+	if len(tasks) != 1 {
+		t.Errorf("includeArchived=false: expected 1 task, got %d", len(tasks))
+	}
+	if len(tasks) > 0 && tasks[0].ID != t1.ID {
+		t.Errorf("expected active task ID=%d, got %d", t1.ID, tasks[0].ID)
+	}
+
+	// Include archived.
+	tasks, err = d.ListTasks(p.ID, true)
+	if err != nil {
+		t.Fatalf("ListTasks(true): %v", err)
+	}
+	if len(tasks) != 2 {
+		t.Errorf("includeArchived=true: expected 2 tasks, got %d", len(tasks))
+	}
+}
+
+func TestUpdateTask_Archived(t *testing.T) {
+	d := openTestDB(t)
+	p := createTestProject(t, d, "proj")
+
+	task, err := d.CreateTask(p.ID, "Task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+	if task.Archived {
+		t.Error("new task should not be archived")
+	}
+
+	updated, err := d.UpdateTask(task.ID, p.ID, task.Title, task.Description, task.Status, nil, nil, true, nil)
+	if err != nil {
+		t.Fatalf("UpdateTask archived=true: %v", err)
+	}
+	if !updated.Archived {
+		t.Error("Archived should be true after update")
+	}
+}
+
+func TestUpdateTask_ParentID(t *testing.T) {
+	d := openTestDB(t)
+	p := createTestProject(t, d, "proj")
+
+	parent, err := d.CreateTask(p.ID, "Parent", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask parent: %v", err)
+	}
+	child, err := d.CreateTask(p.ID, "Child", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask child: %v", err)
+	}
+
+	// Set parent.
+	updated, err := d.UpdateTask(child.ID, p.ID, child.Title, child.Description, child.Status, nil, nil, false, &parent.ID)
+	if err != nil {
+		t.Fatalf("UpdateTask set parentID: %v", err)
+	}
+	if updated.ParentID == nil || *updated.ParentID != parent.ID {
+		t.Errorf("ParentID: got %v, want %d", updated.ParentID, parent.ID)
+	}
+
+	// Clear parent with sentinel 0.
+	zero := int64(0)
+	updated, err = d.UpdateTask(child.ID, p.ID, child.Title, child.Description, child.Status, nil, nil, false, &zero)
+	if err != nil {
+		t.Fatalf("UpdateTask clear parentID: %v", err)
+	}
+	if updated.ParentID != nil {
+		t.Errorf("ParentID: expected nil after clear, got %v", updated.ParentID)
+	}
+}
+
+func TestCountChildren(t *testing.T) {
+	d := openTestDB(t)
+	p := createTestProject(t, d, "proj")
+
+	parent, err := d.CreateTask(p.ID, "Parent", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask parent: %v", err)
+	}
+	c1, err := d.CreateTask(p.ID, "Child1", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask child1: %v", err)
+	}
+	c2, err := d.CreateTask(p.ID, "Child2", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask child2: %v", err)
+	}
+
+	if _, err := d.UpdateTask(c1.ID, p.ID, c1.Title, c1.Description, c1.Status, nil, nil, false, &parent.ID); err != nil {
+		t.Fatalf("set parent for c1: %v", err)
+	}
+	if _, err := d.UpdateTask(c2.ID, p.ID, c2.Title, c2.Description, c2.Status, nil, nil, false, &parent.ID); err != nil {
+		t.Fatalf("set parent for c2: %v", err)
+	}
+
+	count, err := d.CountChildren(parent.ID)
+	if err != nil {
+		t.Fatalf("CountChildren: %v", err)
+	}
+	if count != 2 {
+		t.Errorf("CountChildren: got %d, want 2", count)
+	}
+}
+
+func TestBulkCountChildren(t *testing.T) {
+	d := openTestDB(t)
+	p := createTestProject(t, d, "proj")
+
+	parent, err := d.CreateTask(p.ID, "Parent", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask parent: %v", err)
+	}
+	c1, err := d.CreateTask(p.ID, "Child1", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask child1: %v", err)
+	}
+	c2, err := d.CreateTask(p.ID, "Child2", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask child2: %v", err)
+	}
+
+	if _, err := d.UpdateTask(c1.ID, p.ID, c1.Title, c1.Description, c1.Status, nil, nil, false, &parent.ID); err != nil {
+		t.Fatalf("set parent for c1: %v", err)
+	}
+	if _, err := d.UpdateTask(c2.ID, p.ID, c2.Title, c2.Description, c2.Status, nil, nil, false, &parent.ID); err != nil {
+		t.Fatalf("set parent for c2: %v", err)
+	}
+
+	m, err := d.BulkCountChildren([]int64{parent.ID, c1.ID})
+	if err != nil {
+		t.Fatalf("BulkCountChildren: %v", err)
+	}
+	if m[parent.ID] != 2 {
+		t.Errorf("BulkCountChildren[parent]: got %d, want 2", m[parent.ID])
+	}
+	// c1 has no children — absent from map is equivalent to 0.
+	if m[c1.ID] != 0 {
+		t.Errorf("BulkCountChildren[c1]: got %d, want 0", m[c1.ID])
+	}
+}
+
+func TestBulkCountChildren_Empty(t *testing.T) {
+	d := openTestDB(t)
+
+	m, err := d.BulkCountChildren(nil)
+	if err != nil {
+		t.Fatalf("BulkCountChildren(nil): %v", err)
+	}
+	if m == nil {
+		t.Error("BulkCountChildren(nil): expected non-nil map")
+	}
+	if len(m) != 0 {
+		t.Errorf("BulkCountChildren(nil): expected empty map, got %v", m)
+	}
+}
+
+func TestSchemaIdempotent(t *testing.T) {
+	d := openTestDB(t)
+
+	// Call applySchema a second time — must not error (duplicate column name is swallowed).
+	if err := applySchema(d.db); err != nil {
+		t.Errorf("second applySchema call failed: %v", err)
 	}
 }

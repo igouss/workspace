@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"strings"
 )
 
 // Task represents a task row in SQLite.
@@ -18,6 +19,8 @@ type Task struct {
 	CreatedBy   *int64
 	CreatedAt   int64
 	UpdatedAt   int64
+	ParentID    *int64
+	Archived    bool
 }
 
 // CreateTask inserts a new task into the given project.
@@ -44,14 +47,19 @@ func (db *DB) CreateTask(projectID int64, title, description, status string, ass
 }
 
 // ListTasks returns all tasks for a project ordered by position ascending.
+// When includeArchived is false, archived tasks (archived != 0) are excluded.
 // Labels are NOT loaded here — caller merges them separately.
-func (db *DB) ListTasks(projectID int64) ([]Task, error) {
-	rows, err := db.db.Query(
-		`SELECT id, project_id, title, description, status, position,
-		        assignee_id, due_date, created_by, created_at, updated_at
-		 FROM tasks WHERE project_id = ? ORDER BY position ASC`,
-		projectID,
-	)
+func (db *DB) ListTasks(projectID int64, includeArchived bool) ([]Task, error) {
+	q := `SELECT id, project_id, title, description, status, position,
+		        assignee_id, due_date, created_by, created_at, updated_at,
+		        parent_id, archived
+		 FROM tasks WHERE project_id = ?`
+	if !includeArchived {
+		q += ` AND archived = 0`
+	}
+	q += ` ORDER BY position ASC`
+
+	rows, err := db.db.Query(q, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("ListTasks: query: %w", err)
 	}
@@ -63,6 +71,7 @@ func (db *DB) ListTasks(projectID int64) ([]Task, error) {
 		if err := rows.Scan(
 			&t.ID, &t.ProjectID, &t.Title, &t.Description, &t.Status, &t.Position,
 			&t.AssigneeID, &t.DueDate, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt,
+			&t.ParentID, &t.Archived,
 		); err != nil {
 			return nil, fmt.Errorf("ListTasks: scan: %w", err)
 		}
@@ -79,12 +88,14 @@ func (db *DB) GetTask(id, projectID int64) (Task, error) {
 	var t Task
 	err := db.db.QueryRow(
 		`SELECT id, project_id, title, description, status, position,
-		        assignee_id, due_date, created_by, created_at, updated_at
+		        assignee_id, due_date, created_by, created_at, updated_at,
+		        parent_id, archived
 		 FROM tasks WHERE id = ? AND project_id = ?`,
 		id, projectID,
 	).Scan(
 		&t.ID, &t.ProjectID, &t.Title, &t.Description, &t.Status, &t.Position,
 		&t.AssigneeID, &t.DueDate, &t.CreatedBy, &t.CreatedAt, &t.UpdatedAt,
+		&t.ParentID, &t.Archived,
 	)
 	if err != nil {
 		return Task{}, err // return raw — sql.ErrNoRows preserved
@@ -94,13 +105,45 @@ func (db *DB) GetTask(id, projectID int64) (Task, error) {
 
 // UpdateTask mutates task fields. Sets updated_at = unixepoch() explicitly.
 // Returns the updated row.
-func (db *DB) UpdateTask(id, projectID int64, title, description, status string, assigneeID *int64, dueDate *string) (Task, error) {
-	res, err := db.db.Exec(
-		`UPDATE tasks SET title = ?, description = ?, status = ?,
-		        assignee_id = ?, due_date = ?, updated_at = unixepoch()
-		 WHERE id = ? AND project_id = ?`,
-		title, description, status, assigneeID, dueDate, id, projectID,
-	)
+//
+// parentID sentinel: nil = no change (keep existing), &0 = clear (set NULL), &N = set to N.
+func (db *DB) UpdateTask(id, projectID int64, title, description, status string, assigneeID *int64, dueDate *string, archived bool, parentID *int64) (Task, error) {
+	var res sql.Result
+	var err error
+
+	switch {
+	case parentID == nil:
+		// no change — keep existing parent_id value
+		res, err = db.db.Exec(
+			`UPDATE tasks SET title = ?, description = ?, status = ?,
+			        assignee_id = ?, due_date = ?, archived = ?,
+			        parent_id = parent_id,
+			        updated_at = unixepoch()
+			 WHERE id = ? AND project_id = ?`,
+			title, description, status, assigneeID, dueDate, archived, id, projectID,
+		)
+	case *parentID == 0:
+		// sentinel 0 = clear to NULL
+		res, err = db.db.Exec(
+			`UPDATE tasks SET title = ?, description = ?, status = ?,
+			        assignee_id = ?, due_date = ?, archived = ?,
+			        parent_id = NULL,
+			        updated_at = unixepoch()
+			 WHERE id = ? AND project_id = ?`,
+			title, description, status, assigneeID, dueDate, archived, id, projectID,
+		)
+	default:
+		// set to specific value
+		res, err = db.db.Exec(
+			`UPDATE tasks SET title = ?, description = ?, status = ?,
+			        assignee_id = ?, due_date = ?, archived = ?,
+			        parent_id = ?,
+			        updated_at = unixepoch()
+			 WHERE id = ? AND project_id = ?`,
+			title, description, status, assigneeID, dueDate, archived, *parentID, id, projectID,
+		)
+	}
+
 	if err != nil {
 		return Task{}, fmt.Errorf("UpdateTask: exec: %w", err)
 	}
@@ -251,4 +294,60 @@ func (db *DB) GetTaskLabels(taskID int64) ([]Label, error) {
 		return nil, fmt.Errorf("GetTaskLabels: rows: %w", err)
 	}
 	return labels, nil
+}
+
+// CountChildren returns the number of tasks whose parent_id equals parentID.
+func (db *DB) CountChildren(parentID int64) (int, error) {
+	var count int
+	err := db.db.QueryRow(
+		`SELECT COUNT(*) FROM tasks WHERE parent_id = ?`, parentID,
+	).Scan(&count)
+	if err != nil {
+		return 0, fmt.Errorf("CountChildren: %w", err)
+	}
+	return count, nil
+}
+
+// BulkCountChildren returns a map[taskID]childCount for a set of task IDs.
+// Returns empty map (not nil) on empty input — no query issued.
+// Tasks with zero children are absent from the map (equivalent to 0).
+func (db *DB) BulkCountChildren(taskIDs []int64) (map[int64]int, error) {
+	result := make(map[int64]int)
+	if len(taskIDs) == 0 {
+		return result, nil
+	}
+
+	// Build IN clause.
+	placeholders := make([]string, len(taskIDs))
+	args := make([]interface{}, len(taskIDs))
+	for i, id := range taskIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+
+	query := fmt.Sprintf(
+		`SELECT parent_id, COUNT(*) FROM tasks
+		 WHERE parent_id IN (%s)
+		 GROUP BY parent_id`,
+		strings.Join(placeholders, ","),
+	)
+
+	rows, err := db.db.Query(query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("BulkCountChildren: query: %w", err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var pid int64
+		var count int
+		if err := rows.Scan(&pid, &count); err != nil {
+			return nil, fmt.Errorf("BulkCountChildren: scan: %w", err)
+		}
+		result[pid] = count
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("BulkCountChildren: rows: %w", err)
+	}
+	return result, nil
 }

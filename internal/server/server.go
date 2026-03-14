@@ -482,11 +482,15 @@ type taskJSON struct {
 	CreatedAt   int64      `json:"created_at"`
 	UpdatedAt   int64      `json:"updated_at"`
 	Labels      []labelJSON `json:"labels"`
+	ParentID    *int64     `json:"parent_id"`
+	Archived    bool       `json:"archived"`
+	ChildCount  int        `json:"child_count"`
 }
 
 // buildTaskJSON converts a db.Task + labels into the wire format.
 // assignee is resolved by the caller (nil when AssigneeID is nil).
-func buildTaskJSON(t db.Task, assignee *userJSON, labels []db.Label) taskJSON {
+// childCount is the number of direct children (0 for new tasks; caller supplies via CountChildren or BulkCountChildren).
+func buildTaskJSON(t db.Task, assignee *userJSON, labels []db.Label, childCount int) taskJSON {
 	lj := make([]labelJSON, 0, len(labels))
 	for _, l := range labels {
 		lj = append(lj, labelJSON{ID: l.ID, Name: l.Name, Color: l.Color})
@@ -504,6 +508,9 @@ func buildTaskJSON(t db.Task, assignee *userJSON, labels []db.Label) taskJSON {
 		CreatedAt:   t.CreatedAt,
 		UpdatedAt:   t.UpdatedAt,
 		Labels:      lj,
+		ParentID:    t.ParentID,
+		Archived:    t.Archived,
+		ChildCount:  childCount,
 	}
 }
 
@@ -559,7 +566,7 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		tasks, err := s.db.ListTasks(proj.ID)
+		tasks, err := s.db.ListTasks(proj.ID, r.URL.Query().Get("include_archived") == "true") // case-sensitive "true"
 		if err != nil {
 			log.Printf("handleProjectTasks GET: ListTasks %d: %v", proj.ID, err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -574,6 +581,14 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 		labelsMap, err := s.db.ListTaskLabels(taskIDs)
 		if err != nil {
 			log.Printf("handleProjectTasks GET: ListTaskLabels: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Bulk-load child counts — same taskIDs slice, no extra loop
+		childCountMap, err := s.db.BulkCountChildren(taskIDs)
+		if err != nil {
+			log.Printf("handleProjectTasks GET: BulkCountChildren: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
@@ -598,7 +613,7 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 					assignee = &userJSON{ID: u.ID, Login: u.Login, Name: u.Name}
 				}
 			}
-			result = append(result, buildTaskJSON(t, assignee, labelsMap[t.ID]))
+			result = append(result, buildTaskJSON(t, assignee, labelsMap[t.ID], childCountMap[t.ID]))
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -665,7 +680,7 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 		}
 
 		assignee := s.resolveAssignee(task.AssigneeID)
-		taskResult := buildTaskJSON(task, assignee, labels)
+		taskResult := buildTaskJSON(task, assignee, labels, 0) // new task always has 0 children
 		s.broker.Publish(name, sse.Event{Type: "task_created", Payload: taskResult})
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
@@ -706,13 +721,34 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 			AssigneeID  *int64  `json:"assignee_id"`
 			DueDate     *string `json:"due_date"`
 			LabelIDs    []int64 `json:"label_ids"`
+			Archived    *bool   `json:"archived"`
+			ParentID    *int64  `json:"parent_id"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
 
-		task, err := s.db.UpdateTask(taskID, proj.ID, req.Title, req.Description, req.Status, req.AssigneeID, req.DueDate)
+		// Resolve archived: nil means omitted — preserve existing value to avoid
+		// accidentally clearing archived status on unrelated updates.
+		archived := false
+		if req.Archived != nil {
+			archived = *req.Archived
+		} else {
+			existing, err := s.db.GetTask(taskID, proj.ID)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					http.Error(w, "task not found", http.StatusNotFound)
+					return
+				}
+				log.Printf("handleProjectTask PUT: GetTask %d: %v", taskID, err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			archived = existing.Archived
+		}
+
+		task, err := s.db.UpdateTask(taskID, proj.ID, req.Title, req.Description, req.Status, req.AssigneeID, req.DueDate, archived, req.ParentID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				http.Error(w, "task not found", http.StatusNotFound)
@@ -738,8 +774,15 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		childCount, err := s.db.CountChildren(task.ID)
+		if err != nil {
+			log.Printf("handleProjectTask PUT: CountChildren %d: %v", task.ID, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
 		assignee := s.resolveAssignee(task.AssigneeID)
-		taskResult := buildTaskJSON(task, assignee, labels)
+		taskResult := buildTaskJSON(task, assignee, labels, childCount)
 		s.broker.Publish(name, sse.Event{Type: "task_updated", Payload: taskResult})
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(taskResult)
