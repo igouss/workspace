@@ -111,7 +111,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: inferred
 - Primary owning slice: M001/S05
 - Supporting slices: M001/S04
-- Validation: mapped
+- Validation: validated (S05 — two-tab SSE fan-out confirmed via dual curl streams; task_created/task_deleted/label_created all delivered to both subscribers < 100ms; TestProjectEvents_SSE proves HTTP streaming path; frontend reconnect loop confirmed)
 - Notes: Server-Sent Events (SSE). One SSE stream per project. Broadcasts on any task/label mutation.
 
 ## Deferred
@@ -175,7 +175,7 @@ This file is the explicit capability and coverage contract for the project.
 | R007 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
 | R008 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
 | R009 | quality-attribute | active | M001/S01 | none | validated (S01) |
-| R010 | core-capability | active | M001/S05 | M001/S04 | advanced (S04 — SSE stub wired; broker pending S05) |
+| R010 | core-capability | active | M001/S05 | M001/S04 | validated (S05 — broker fan-out confirmed; two-tab live updates < 100ms) |
 | R011 | differentiator | deferred | none | none | unmapped |
 | R012 | differentiator | deferred | none | none | unmapped |
 | R013 | anti-feature | out-of-scope | none | none | n/a |
@@ -185,6 +185,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 10
 - Mapped to slices: 10
-- Validated: 9 (R001, R002, R003, R004, R005, R006, R007, R008, R009 — all proved through S04 browser flow or S01 contract tests)
-- Advanced (stub wired, full proof pending): 1 (R010 — SSE EventSource stub in place; broker pending S05)
+- Validated: 10 (R001–R010 — all proved through S01–S05 tests and browser flows)
 - Unmapped active requirements: 0

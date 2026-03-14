@@ -857,13 +857,15 @@ function connectSSE(projectName) {
       const evt = JSON.parse(e.data);
       if (evt.type === 'task_created' || evt.type === 'task_updated' || evt.type === 'task_deleted') {
         loadTasks();
+      } else if (evt.type === 'label_created' || evt.type === 'label_deleted') {
+        loadLabels();
       }
     } catch (err) { /* ignore malformed events */ }
   };
   evtSource.onerror = () => {
-    // /events route doesn't exist until S05 — close silently, no reconnect loop
     evtSource.close();
     evtSource = null;
+    setTimeout(() => connectSSE(projectName), 2000);
   };
 }
 

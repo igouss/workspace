@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"bufio"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -9,11 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"workspace-manager/internal/db"
 	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/server"
+	"workspace-manager/internal/sse"
 )
 
 // newTestServer creates a test HTTP server wired with a temp DB and a temp
@@ -42,7 +45,7 @@ func newTestServer(t *testing.T) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot)
+	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), projectsRoot
 }
 
@@ -464,7 +467,7 @@ func newTestServerWithDB(t *testing.T) (*httptest.Server, *db.DB) {
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot)
+	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database
 }
 
@@ -894,5 +897,65 @@ func TestProjectLabels_NotFound(t *testing.T) {
 
 	if resp.StatusCode != http.StatusNotFound {
 		t.Errorf("GET labels unknown project: got %d, want 404", resp.StatusCode)
+	}
+}
+
+// TestProjectEvents_SSE verifies the SSE endpoint streams a task_created event
+// after a POST task. Uses httptest.NewServer (not ResponseRecorder) because
+// the handler asserts http.Flusher.
+func TestProjectEvents_SSE(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	if _, err := database.FindOrCreateProject("evtproj", "/tmp/evtproj"); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	// Channel receives the first data: line from the SSE stream.
+	dataLine := make(chan string, 1)
+
+	// Connect to the SSE endpoint in a goroutine.
+	go func() {
+		resp, err := http.Get(ts.URL + "/workspace/api/projects/evtproj/events")
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data:") {
+				select {
+				case dataLine <- line:
+				default:
+				}
+				return
+			}
+		}
+	}()
+
+	// Give the SSE goroutine a moment to register its subscription.
+	time.Sleep(50 * time.Millisecond)
+
+	// Trigger the mutation.
+	body := `{"title":"SSE task","status":"planning"}`
+	resp, err := http.Post(ts.URL+"/workspace/api/projects/evtproj/tasks", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("POST task: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST task: got %d, want 201", resp.StatusCode)
+	}
+
+	// Assert the SSE data: line arrives within 2s and contains task_created.
+	select {
+	case line := <-dataLine:
+		if !strings.Contains(line, "task_created") {
+			t.Errorf("SSE data line: got %q, want it to contain task_created", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout: no SSE event received within 2s")
 	}
 }

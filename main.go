@@ -13,6 +13,7 @@ import (
 	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/server"
+	"workspace-manager/internal/sse"
 )
 
 //go:embed web/index.html
@@ -57,7 +58,8 @@ func main() {
 	projectsRoot := filepath.Join(home, "IdeaProjects")
 
 	mgr := manager.New()
-	srv := server.New(mgr, indexHTML, store, database, projectsRoot)
+	broker := sse.NewBroker()
+	srv := server.New(mgr, indexHTML, store, database, projectsRoot, broker)
 	handler := auth.Middleware(database)(srv)
 
 	log.Printf("Listening on :%s", *port)

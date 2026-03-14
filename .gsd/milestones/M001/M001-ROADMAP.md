@@ -62,7 +62,7 @@ This milestone is complete only when all are true:
 - [x] **S04: Frontend v2** `risk:medium` `depends:[S01,S02,S03]`
   > After this: Full browser flow works end-to-end — project switcher, card modal with markdown+assignee+labels+due date, drag reorder within columns, per-project terminal sessions. The app looks and behaves like a real product.
 
-- [ ] **S05: Real-Time SSE** `risk:low` `depends:[S03,S04]`
+- [x] **S05: Real-Time SSE** `risk:low` `depends:[S03,S04]`
   > After this: Two browser tabs on the same project board see each other's card changes within ~1 second. No polling — SSE stream drives live updates.
 
 ## Boundary Map

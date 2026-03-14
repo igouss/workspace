@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/projects"
+	"workspace-manager/internal/sse"
 )
 
 // serverSlug converts a string to a lowercase tmux-safe identifier.
@@ -32,9 +34,10 @@ type Server struct {
 	mux          *http.ServeMux
 	db           *db.DB
 	projectsRoot string
+	broker       *sse.Broker
 }
 
-func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *db.DB, projectsRoot string) *Server {
+func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
 	s := &Server{
 		mgr:          mgr,
 		store:        store,
@@ -42,6 +45,7 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 		mux:          http.NewServeMux(),
 		db:           database,
 		projectsRoot: projectsRoot,
+		broker:       broker,
 	}
 	s.mux.HandleFunc("/workspace", s.handleIndex)
 	s.mux.HandleFunc("/workspace/", s.handleWorkspace)
@@ -51,6 +55,9 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/sessions", s.handleProjectSessions)
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/sessions", s.handleProjectSessions)
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/sessions/{session}", s.handleProjectSession)
+
+	// SSE streaming route
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/events", s.handleProjectEvents)
 
 	// Kanban v2 routes
 	s.mux.HandleFunc("GET /workspace/api/users", s.handleUsers)
@@ -138,6 +145,40 @@ func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
 func (s *Server) serveIndex(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html")
 	w.Write(s.indexHTML)
+}
+
+// handleProjectEvents handles GET /workspace/api/projects/{name}/events.
+// It streams SSE events to the client until it disconnects or the broker
+// closes the subscription channel.
+func (s *Server) handleProjectEvents(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+
+	ch, unsub := s.broker.Subscribe(name)
+	defer unsub()
+
+	for {
+		select {
+		case evt, ok := <-ch:
+			if !ok {
+				return
+			}
+			b, _ := json.Marshal(evt)
+			fmt.Fprintf(w, "data: %s\n\n", b)
+			flusher.Flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
 }
 
 // handleProjects handles GET /workspace/api/projects.
@@ -624,9 +665,11 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 		}
 
 		assignee := s.resolveAssignee(task.AssigneeID)
+		taskResult := buildTaskJSON(task, assignee, labels)
+		s.broker.Publish(name, sse.Event{Type: "task_created", Payload: taskResult})
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(buildTaskJSON(task, assignee, labels))
+		json.NewEncoder(w).Encode(taskResult)
 
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -696,8 +739,10 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 		}
 
 		assignee := s.resolveAssignee(task.AssigneeID)
+		taskResult := buildTaskJSON(task, assignee, labels)
+		s.broker.Publish(name, sse.Event{Type: "task_updated", Payload: taskResult})
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(buildTaskJSON(task, assignee, labels))
+		json.NewEncoder(w).Encode(taskResult)
 
 	case http.MethodDelete:
 		if err := s.db.DeleteTask(taskID, proj.ID); err != nil {
@@ -705,6 +750,7 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
+		s.broker.Publish(name, sse.Event{Type: "task_deleted", Payload: map[string]any{"id": taskID}})
 		w.WriteHeader(http.StatusNoContent)
 
 	default:
@@ -752,6 +798,7 @@ func (s *Server) handleProjectTaskPosition(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	s.broker.Publish(name, sse.Event{Type: "task_updated", Payload: map[string]any{"id": taskID, "project_id": proj.ID}})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -880,9 +927,11 @@ func (s *Server) handleProjectLabels(w http.ResponseWriter, r *http.Request) {
 			Name      string `json:"name"`
 			Color     string `json:"color"`
 		}
+		createdLabel := labelResp{ID: label.ID, ProjectID: label.ProjectID, Name: label.Name, Color: label.Color}
+		s.broker.Publish(name, sse.Event{Type: "label_created", Payload: createdLabel})
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(labelResp{ID: label.ID, ProjectID: label.ProjectID, Name: label.Name, Color: label.Color})
+		json.NewEncoder(w).Encode(createdLabel)
 
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -916,5 +965,6 @@ func (s *Server) handleProjectLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.broker.Publish(name, sse.Event{Type: "label_deleted", Payload: map[string]any{"id": labelID}})
 	w.WriteHeader(http.StatusNoContent)
 }

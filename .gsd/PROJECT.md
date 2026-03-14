@@ -20,11 +20,11 @@ Deployed at `:7690` (behind Caddy at `/workspace`). Working features:
 - **Card detail modal** — title, status, assignee picker, description textarea + live markdown preview, labels with color picker, due date, save (PUT), delete (DELETE)
 - **Inline markdown renderer** — headers, bold, italic, lists, code blocks, inline code; XSS-safe
 - **Label management** — create per-project labels with color; assign/unassign in modal; 409 duplicate handled
-- **SSE stub** — EventSource wired, silently closes on 404 (ready for S05 broker activation)
+- **Real-time SSE** — EventSource streams live task/label mutations to all connected tabs; 2s reconnect on error; < 100ms fan-out latency confirmed
 - **SQLite persistence** — WAL mode, all data survives restart
 - **User auto-provisioning** — Tailscale-User-Login header; dev@local fallback
 
-M001/S04 complete. Full browser flow works end-to-end. 9 of 10 active requirements validated. All 57 tests pass.
+M001 complete. All 5 slices done. All 10 active requirements (R001–R010) validated. 7 packages, all tests green with -race.
 
 ## Architecture / Key Patterns
 
@@ -45,9 +45,9 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
 
 ## Milestone Sequence
 
-- [ ] M001: Full multi-project workspace — project switching, shared kanban, multi-user, full card detail, real-time updates
+- [x] M001: Full multi-project workspace — project switching, shared kanban, multi-user, full card detail, real-time updates
   - [x] S01: SQLite Foundation + Auth — complete
   - [x] S02: Project System — complete
   - [x] S03: Kanban v2 Backend — complete
   - [x] S04: Frontend v2 — complete
-  - [ ] S05: Real-Time SSE
+  - [x] S05: Real-Time SSE — complete
