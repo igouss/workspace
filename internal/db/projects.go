@@ -53,3 +53,17 @@ func (db *DB) ListProjects() ([]Project, error) {
 	}
 	return projects, nil
 }
+
+// FindProjectByName returns the project with the given name.
+// Returns sql.ErrNoRows (unwrapped) if not found, so callers can use errors.Is.
+func (db *DB) FindProjectByName(name string) (Project, error) {
+	var p Project
+	err := db.db.QueryRow(
+		`SELECT id, name, path, created_at FROM projects WHERE name = ?`,
+		name,
+	).Scan(&p.ID, &p.Name, &p.Path, &p.CreatedAt)
+	if err != nil {
+		return Project{}, err // return raw error — sql.ErrNoRows preserved for errors.Is
+	}
+	return p, nil
+}

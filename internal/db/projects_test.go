@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"testing"
 )
 
@@ -111,5 +113,32 @@ func TestListProjectsOrderedByID(t *testing.T) {
 			t.Errorf("projects not ordered by id: [%d].ID=%d >= [%d].ID=%d",
 				i-1, projects[i-1].ID, i, projects[i].ID)
 		}
+	}
+}
+
+func TestFindProjectByName(t *testing.T) {
+	d := openTestDB(t)
+
+	p, err := d.FindOrCreateProject("myproj", "/path/myproj")
+	if err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	// Hit
+	found, err := d.FindProjectByName("myproj")
+	if err != nil {
+		t.Fatalf("FindProjectByName hit: %v", err)
+	}
+	if found.ID != p.ID {
+		t.Errorf("ID: got %d, want %d", found.ID, p.ID)
+	}
+	if found.Name != "myproj" {
+		t.Errorf("Name: got %q, want myproj", found.Name)
+	}
+
+	// Miss
+	_, err = d.FindProjectByName("nonexistent")
+	if !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("miss: expected sql.ErrNoRows, got %v", err)
 	}
 }

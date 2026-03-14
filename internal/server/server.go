@@ -1,17 +1,29 @@
 package server
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
+	"workspace-manager/internal/auth"
 	"workspace-manager/internal/db"
 	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/projects"
 )
+
+// serverSlug converts a string to a lowercase tmux-safe identifier.
+// Mirrors manager.slug() — inlined here since manager.slug is unexported.
+var serverSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+func serverSlug(s string) string {
+	return serverSlugRe.ReplaceAllString(strings.ToLower(s), "_")
+}
 
 type Server struct {
 	mgr          *manager.Manager
@@ -39,6 +51,18 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/sessions", s.handleProjectSessions)
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/sessions", s.handleProjectSessions)
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/sessions/{session}", s.handleProjectSession)
+
+	// Kanban v2 routes
+	s.mux.HandleFunc("GET /workspace/api/users", s.handleUsers)
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/tasks", s.handleProjectTasks)
+	s.mux.HandleFunc("POST /workspace/api/projects/{name}/tasks", s.handleProjectTasks)
+	s.mux.HandleFunc("PUT /workspace/api/projects/{name}/tasks/{id}", s.handleProjectTask)
+	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/tasks/{id}", s.handleProjectTask)
+	s.mux.HandleFunc("PATCH /workspace/api/projects/{name}/tasks/{id}/position", s.handleProjectTaskPosition)
+	s.mux.HandleFunc("POST /workspace/api/projects/{name}/tasks/{id}/send", s.handleProjectTaskSend)
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/labels", s.handleProjectLabels)
+	s.mux.HandleFunc("POST /workspace/api/projects/{name}/labels", s.handleProjectLabels)
+	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/labels/{id}", s.handleProjectLabel)
 
 	return s
 }
@@ -384,5 +408,513 @@ func (s *Server) handleTaskSend(w http.ResponseWriter, r *http.Request, id int) 
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ── Kanban v2 handlers ────────────────────────────────────────────────────────
+
+// userJSON is the serialized shape for user objects embedded in task responses.
+type userJSON struct {
+	ID    int64  `json:"id"`
+	Login string `json:"login"`
+	Name  string `json:"name"`
+}
+
+// labelJSON is the serialized shape for label objects in task/label responses.
+type labelJSON struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Color string `json:"color"`
+}
+
+// taskJSON is the full task response shape.
+type taskJSON struct {
+	ID          int64      `json:"id"`
+	ProjectID   int64      `json:"project_id"`
+	Title       string     `json:"title"`
+	Description string     `json:"description"`
+	Status      string     `json:"status"`
+	Position    float64    `json:"position"`
+	Assignee    *userJSON  `json:"assignee"`
+	DueDate     *string    `json:"due_date"`
+	CreatedBy   *int64     `json:"created_by"`
+	CreatedAt   int64      `json:"created_at"`
+	UpdatedAt   int64      `json:"updated_at"`
+	Labels      []labelJSON `json:"labels"`
+}
+
+// buildTaskJSON converts a db.Task + labels into the wire format.
+// assignee is resolved by the caller (nil when AssigneeID is nil).
+func buildTaskJSON(t db.Task, assignee *userJSON, labels []db.Label) taskJSON {
+	lj := make([]labelJSON, 0, len(labels))
+	for _, l := range labels {
+		lj = append(lj, labelJSON{ID: l.ID, Name: l.Name, Color: l.Color})
+	}
+	return taskJSON{
+		ID:          t.ID,
+		ProjectID:   t.ProjectID,
+		Title:       t.Title,
+		Description: t.Description,
+		Status:      t.Status,
+		Position:    t.Position,
+		Assignee:    assignee,
+		DueDate:     t.DueDate,
+		CreatedBy:   t.CreatedBy,
+		CreatedAt:   t.CreatedAt,
+		UpdatedAt:   t.UpdatedAt,
+		Labels:      lj,
+	}
+}
+
+// resolveAssignee fetches the user row for an assignee ID if non-nil.
+func (s *Server) resolveAssignee(assigneeID *int64) *userJSON {
+	if assigneeID == nil {
+		return nil
+	}
+	u, err := s.db.GetUser(*assigneeID)
+	if err != nil {
+		log.Printf("resolveAssignee: GetUser %d: %v", *assigneeID, err)
+		return nil
+	}
+	return &userJSON{ID: u.ID, Login: u.Login, Name: u.Name}
+}
+
+// handleUsers handles GET /workspace/api/users.
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.db.List()
+	if err != nil {
+		log.Printf("handleUsers: List: %v", err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	type userResp struct {
+		ID    int64  `json:"id"`
+		Login string `json:"login"`
+		Name  string `json:"name"`
+	}
+	result := make([]userResp, 0, len(users))
+	for _, u := range users {
+		result = append(result, userResp{ID: u.ID, Login: u.Login, Name: u.Name})
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(result)
+}
+
+// handleProjectTasks handles GET and POST /workspace/api/projects/{name}/tasks.
+func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	switch r.Method {
+	case http.MethodGet:
+		proj, err := s.db.FindProjectByName(name)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "project not found", http.StatusNotFound)
+				return
+			}
+			log.Printf("handleProjectTasks GET: FindProjectByName %s: %v", name, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		tasks, err := s.db.ListTasks(proj.ID)
+		if err != nil {
+			log.Printf("handleProjectTasks GET: ListTasks %d: %v", proj.ID, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Bulk-load labels — single query, no N+1
+		taskIDs := make([]int64, len(tasks))
+		for i, t := range tasks {
+			taskIDs[i] = t.ID
+		}
+		labelsMap, err := s.db.ListTaskLabels(taskIDs)
+		if err != nil {
+			log.Printf("handleProjectTasks GET: ListTaskLabels: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		// Load users map for assignee resolution
+		users, err := s.db.List()
+		if err != nil {
+			log.Printf("handleProjectTasks GET: List users: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		userMap := make(map[int64]db.User, len(users))
+		for _, u := range users {
+			userMap[u.ID] = u
+		}
+
+		result := make([]taskJSON, 0, len(tasks))
+		for _, t := range tasks {
+			var assignee *userJSON
+			if t.AssigneeID != nil {
+				if u, ok := userMap[*t.AssigneeID]; ok {
+					assignee = &userJSON{ID: u.ID, Login: u.Login, Name: u.Name}
+				}
+			}
+			result = append(result, buildTaskJSON(t, assignee, labelsMap[t.ID]))
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(result)
+
+	case http.MethodPost:
+		var req struct {
+			Title       string   `json:"title"`
+			Description string   `json:"description"`
+			Status      string   `json:"status"`
+			AssigneeID  *int64   `json:"assignee_id"`
+			DueDate     *string  `json:"due_date"`
+			LabelIDs    []int64  `json:"label_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if req.Title == "" {
+			http.Error(w, "title required", http.StatusBadRequest)
+			return
+		}
+		if req.Status == "" {
+			req.Status = "planning"
+		}
+
+		proj, err := s.db.FindProjectByName(name)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "project not found", http.StatusNotFound)
+				return
+			}
+			log.Printf("handleProjectTasks POST: FindProjectByName %s: %v", name, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		var createdBy *int64
+		if user, ok := auth.UserFromContext(r.Context()); ok && user.ID != 0 {
+			createdBy = &user.ID
+		}
+
+		task, err := s.db.CreateTask(proj.ID, req.Title, req.Description, req.Status, req.AssigneeID, req.DueDate, createdBy)
+		if err != nil {
+			log.Printf("handleProjectTasks POST: CreateTask: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if len(req.LabelIDs) > 0 {
+			if err := s.db.SetTaskLabels(task.ID, req.LabelIDs); err != nil {
+				log.Printf("handleProjectTasks POST: SetTaskLabels: %v", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+
+		// Load labels for response
+		labels, err := s.db.GetTaskLabels(task.ID)
+		if err != nil {
+			log.Printf("handleProjectTasks POST: GetTaskLabels: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		assignee := s.resolveAssignee(task.AssigneeID)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(buildTaskJSON(task, assignee, labels))
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleProjectTask handles PUT and DELETE /workspace/api/projects/{name}/tasks/{id}.
+func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTask: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPut:
+		var req struct {
+			Title       string  `json:"title"`
+			Description string  `json:"description"`
+			Status      string  `json:"status"`
+			AssigneeID  *int64  `json:"assignee_id"`
+			DueDate     *string `json:"due_date"`
+			LabelIDs    []int64 `json:"label_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+
+		task, err := s.db.UpdateTask(taskID, proj.ID, req.Title, req.Description, req.Status, req.AssigneeID, req.DueDate)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "task not found", http.StatusNotFound)
+				return
+			}
+			log.Printf("handleProjectTask PUT: UpdateTask %d: %v", taskID, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if req.LabelIDs != nil {
+			if err := s.db.SetTaskLabels(task.ID, req.LabelIDs); err != nil {
+				log.Printf("handleProjectTask PUT: SetTaskLabels: %v", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+		}
+
+		labels, err := s.db.GetTaskLabels(task.ID)
+		if err != nil {
+			log.Printf("handleProjectTask PUT: GetTaskLabels: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		assignee := s.resolveAssignee(task.AssigneeID)
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(buildTaskJSON(task, assignee, labels))
+
+	case http.MethodDelete:
+		if err := s.db.DeleteTask(taskID, proj.ID); err != nil {
+			log.Printf("handleProjectTask DELETE: DeleteTask %d: %v", taskID, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleProjectTaskPosition handles PATCH /workspace/api/projects/{name}/tasks/{id}/position.
+func (s *Server) handleProjectTaskPosition(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		BeforeID *int64 `json:"before_id"`
+		AfterID  *int64 `json:"after_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskPosition: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if err := s.db.RepositionTask(taskID, proj.ID, req.BeforeID, req.AfterID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "task not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskPosition: RepositionTask %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProjectTaskSend handles POST /workspace/api/projects/{name}/tasks/{id}/send.
+func (s *Server) handleProjectTaskSend(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Session string `json:"session"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if req.Session == "" {
+		http.Error(w, "session required", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskSend: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	task, err := s.db.GetTask(taskID, proj.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "task not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskSend: GetTask %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	sessionKey := serverSlug(name) + "_" + req.Session
+	if err := s.mgr.SendKeys(sessionKey, task.Title); err != nil {
+		log.Printf("handleProjectTaskSend: SendKeys %s: %v", sessionKey, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProjectLabels handles GET and POST /workspace/api/projects/{name}/labels.
+func (s *Server) handleProjectLabels(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectLabels: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		labels, err := s.db.ListLabels(proj.ID)
+		if err != nil {
+			log.Printf("handleProjectLabels GET: ListLabels %d: %v", proj.ID, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		type labelResp struct {
+			ID        int64  `json:"id"`
+			ProjectID int64  `json:"project_id"`
+			Name      string `json:"name"`
+			Color     string `json:"color"`
+		}
+		result := make([]labelResp, 0, len(labels))
+		for _, l := range labels {
+			result = append(result, labelResp{ID: l.ID, ProjectID: l.ProjectID, Name: l.Name, Color: l.Color})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(result)
+
+	case http.MethodPost:
+		var req struct {
+			Name  string `json:"name"`
+			Color string `json:"color"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "invalid JSON", http.StatusBadRequest)
+			return
+		}
+		if req.Name == "" {
+			http.Error(w, "name required", http.StatusBadRequest)
+			return
+		}
+		if req.Color == "" {
+			req.Color = "#808080"
+		}
+
+		label, err := s.db.CreateLabel(proj.ID, req.Name, req.Color)
+		if err != nil {
+			if errors.Is(err, db.ErrLabelExists) {
+				http.Error(w, "label already exists", http.StatusConflict)
+				return
+			}
+			log.Printf("handleProjectLabels POST: CreateLabel: %v", err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		type labelResp struct {
+			ID        int64  `json:"id"`
+			ProjectID int64  `json:"project_id"`
+			Name      string `json:"name"`
+			Color     string `json:"color"`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(labelResp{ID: label.ID, ProjectID: label.ProjectID, Name: label.Name, Color: label.Color})
+
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleProjectLabel handles DELETE /workspace/api/projects/{name}/labels/{id}.
+func (s *Server) handleProjectLabel(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	labelID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid label id", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectLabel: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if err := s.db.DeleteLabel(labelID, proj.ID); err != nil {
+		log.Printf("handleProjectLabel DELETE: DeleteLabel %d: %v", labelID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
 	w.WriteHeader(http.StatusNoContent)
 }

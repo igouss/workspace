@@ -23,8 +23,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S03
 - Supporting slices: M001/S01, M001/S04
-- Validation: mapped
-- Notes: Board is shared (all users of the project see the same board)
+- Validation: advanced (S03 — DB contract + all 10 API routes tested; frontend rendering pending S04)
+- Notes: Board is shared (all users of the project see the same board). Project scoping enforced at DB level (project_id FK) and API level (project-not-found 404 on all routes).
 
 ### R003 — Per-Project Terminal Sessions
 - Class: primary-user-loop
@@ -78,7 +78,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S03
 - Supporting slices: M001/S04
-- Validation: mapped
+- Validation: advanced (S03 — RepositionTask all 4 edge cases tested, PATCH /position route live; drag UI pending S04)
 - Notes: Stored as float `position` field; gaps left for future inserts (1000, 2000, 3000...). Reposition uses midpoint algorithm.
 
 ### R008 — Card Labels / Tags
@@ -89,8 +89,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S03
 - Supporting slices: M001/S04
-- Validation: mapped
-- Notes: Labels are project-scoped. Many-to-many via task_labels join table.
+- Validation: advanced (S03 — label CRUD tested, duplicate 409 confirmed, task_labels bulk load no N+1; color picker UI pending S04)
+- Notes: Labels are project-scoped. Many-to-many via task_labels join table. Duplicate detection via ErrLabelExists sentinel (HTTP 409).
 
 ### R009 — SQLite Persistence
 - Class: quality-attribute
@@ -167,13 +167,13 @@ This file is the explicit capability and coverage contract for the project.
 | ID | Class | Status | Primary owner | Supporting | Proof |
 |---|---|---|---|---|---|
 | R001 | primary-user-loop | active | M001/S02 | M001/S04 | advanced (S02) |
-| R002 | primary-user-loop | active | M001/S03 | M001/S01, M001/S04 | mapped |
+| R002 | primary-user-loop | active | M001/S03 | M001/S01, M001/S04 | advanced (S03) |
 | R003 | primary-user-loop | active | M001/S02 | M001/S04 | advanced (S02) |
 | R004 | core-capability | active | M001/S01 | M001/S03, M001/S04 | validated (S01) |
 | R005 | core-capability | active | M001/S01 | none | validated (S01) |
 | R006 | primary-user-loop | active | M001/S04 | M001/S03 | mapped |
-| R007 | primary-user-loop | active | M001/S03 | M001/S04 | mapped |
-| R008 | primary-user-loop | active | M001/S03 | M001/S04 | mapped |
+| R007 | primary-user-loop | active | M001/S03 | M001/S04 | advanced (S03) |
+| R008 | primary-user-loop | active | M001/S03 | M001/S04 | advanced (S03) |
 | R009 | quality-attribute | active | M001/S01 | none | validated (S01) |
 | R010 | core-capability | active | M001/S05 | M001/S04 | mapped |
 | R011 | differentiator | deferred | none | none | unmapped |
@@ -186,5 +186,5 @@ This file is the explicit capability and coverage contract for the project.
 - Active requirements: 10
 - Mapped to slices: 10
 - Validated: 3 (R004, R005, R009 — S01 contract tests)
-- Advanced (backend proved, frontend pending): 2 (R001, R003 — S02 APIs live)
+- Advanced (backend proved, frontend pending): 5 (R001, R003 — S02 APIs live; R002, R007, R008 — S03 APIs live)
 - Unmapped active requirements: 0

@@ -19,8 +19,9 @@ Prototype deployed at `:7690` (behind Caddy at `/workspace`). Working features:
 - **User auto-provisioning** from `Tailscale-User-Login` header on every request; `dev@local` fallback
 - **Auth middleware** wired into all routes — user identity attached to request context
 - tasks.json auto-migrated to SQLite "workspace" project on first startup
+- **Full Kanban v2 API** — 10 routes: task CRUD, position reorder (midpoint), label CRUD, bulk label embed, assignee embed, project-scoped 404s, HTTP 409 on label duplicate
 
-M001/S02 complete. Project discovery, DB-backed project registry, and tmux session namespacing all live and tested.
+M001/S03 complete. Full task + label API live — 10 new routes, project-scoped CRUD, position reorder, label CRUD with 409 on duplicate, bulk label load (no N+1). All 57 tests pass.
 
 ## Architecture / Key Patterns
 
@@ -44,6 +45,6 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
 - [ ] M001: Full multi-project workspace — project switching, shared kanban, multi-user, full card detail, real-time updates
   - [x] S01: SQLite Foundation + Auth — complete
   - [x] S02: Project System — complete
-  - [ ] S03: Kanban v2 Backend
+  - [x] S03: Kanban v2 Backend
   - [ ] S04: Frontend v2
   - [ ] S05: Real-Time SSE

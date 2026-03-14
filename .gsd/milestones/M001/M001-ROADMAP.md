@@ -56,7 +56,7 @@ This milestone is complete only when all are true:
 - [x] **S02: Project System** `risk:low` `depends:[S01]`
   > After this: GET /workspace/api/projects lists git repos from ~/IdeaProjects/. Terminal sessions are namespaced per project. Switching project URL param changes which sessions are visible in the API.
 
-- [ ] **S03: Kanban v2 Backend** `risk:low` `depends:[S01,S02]`
+- [x] **S03: Kanban v2 Backend** `risk:low` `depends:[S01,S02]`
   > After this: Full task API is live — tasks scoped to project, full fields (assignee, labels, due_date, position), labels CRUD, position-based reorder all returning correct JSON. Tests pass.
 
 - [ ] **S04: Frontend v2** `risk:medium` `depends:[S01,S02,S03]`

@@ -1,6 +1,8 @@
 package db
 
-import "fmt"
+import (
+	"fmt"
+)
 
 // FindOrCreate returns the existing user with the given login, or inserts one.
 // Uses INSERT OR IGNORE to handle concurrent callers safely — the SELECT always
@@ -20,6 +22,19 @@ func (db *DB) FindOrCreate(login, name string) (User, error) {
 	).Scan(&u.ID, &u.Login, &u.Name, &u.CreatedAt)
 	if err != nil {
 		return User{}, fmt.Errorf("FindOrCreate: select %s: %w", login, err)
+	}
+	return u, nil
+}
+
+// GetUser returns a single user by ID. Returns sql.ErrNoRows (unwrapped) if not found.
+func (db *DB) GetUser(id int64) (User, error) {
+	var u User
+	err := db.db.QueryRow(
+		`SELECT id, login, name, created_at FROM users WHERE id = ?`,
+		id,
+	).Scan(&u.ID, &u.Login, &u.Name, &u.CreatedAt)
+	if err != nil {
+		return User{}, err // raw error — sql.ErrNoRows preserved for errors.Is
 	}
 	return u, nil
 }
