@@ -377,6 +377,31 @@ body {
 .task-card-actions button:hover { background: #3a3a3a; }
 .task-send-btn:hover { border-color: #5a9 !important; color: #5a9 !important; }
 .task-del-btn:hover { border-color: #e55 !important; color: #e55 !important; }
+.task-archive-btn:hover { border-color: #fa0 !important; color: #fa0 !important; }
+
+/* ===== ARCHIVE UI ===== */
+#archive-toggle {
+  padding: 5px 10px;
+  background: none;
+  border: 1px solid #555;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#archive-toggle:hover { background: #2d2d2d; color: #e0e0e0; border-color: #777; }
+.archived-card { opacity: 0.55; border-style: dashed !important; border-color: #555 !important; }
+.child-count-badge { font-size:10px; color:#aaa; background:#2a2a3a; border-radius:3px; padding:1px 5px; }
+.task-card-highlight { animation: card-flash 1.5s ease-out forwards; }
+@keyframes card-flash { 0% { box-shadow: 0 0 0 2px #5a9; } 100% { box-shadow: none; } }
+.subtask-link { display:block; width:100%; text-align:left; background:none; border:none; color:#ccc; cursor:pointer; padding:3px 6px; border-radius:3px; font-size:12px; }
+.subtask-link:hover { background:#2a2a3a; }
+#modal-subtasks { padding:8px 0; }
+.modal-section-title { font-size:11px; color:#666; text-transform:uppercase; letter-spacing:0.5px; margin-bottom:4px; }
+#add-subtask-btn { padding:4px 10px; background:#1e3a2a; border:1px solid #2d5a3a; border-radius:4px; color:#5a9; font-size:12px; cursor:pointer; margin-top:6px; }
+#add-subtask-btn:hover { background:#2d5a3a; }
 
 /* ===== TERMINAL AREA ===== */
 #terminal-area { display: flex; flex-direction: column; border-top: 1px solid #333; flex: 0 0 auto; transition: flex 0.2s ease; }
@@ -650,6 +675,7 @@ body {
   <div id="kanban-area">
     <div id="board-header">
       <span id="board-project-title">Workspace</span>
+      <button id="archive-toggle" onclick="state.showArchived = !state.showArchived; this.textContent = state.showArchived ? 'Hide Archived' : 'Show Archived'; loadTasks();">Show Archived</button>
       <form id="task-create-form" onsubmit="createTask(); return false;" style="display:none;gap:6px;align-items:center;">
         <input type="text" id="task-title-input" placeholder="Task title" autocomplete="off"
                style="padding:5px 8px;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#e0e0e0;font-size:12px;outline:none;width:200px;">
@@ -733,6 +759,15 @@ body {
       <label>Due Date
         <input id="modal-due-date" type="date">
       </label>
+      <label id="modal-parent-row">Parent
+        <select id="modal-parent"><option value="">— No parent —</option></select>
+      </label>
+      <div id="modal-parent-link"></div>
+    </div>
+    <div id="modal-subtasks">
+      <div class="modal-section-title">Subtasks</div>
+      <div id="modal-subtasks-list"></div>
+      <button id="add-subtask-btn">+ Add Subtask</button>
     </div>
     <div id="modal-desc-row">
       <textarea id="modal-desc" placeholder="Description (markdown supported)"></textarea>
@@ -770,6 +805,7 @@ const state = {
   termMaximized: false,
   lastEscTime: 0,
   preMaximizeExpanded: true,
+  showArchived: false,
   // GSD panel state
   gsdFiles: [],
   gsdActiveFile: null,
@@ -1088,7 +1124,9 @@ function connectSSE(projectName) {
 async function loadTasks() {
   if (!state.activeProject) return;
   try {
-    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks`);
+    const url = `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks` +
+      (state.showArchived ? '?include_archived=true' : '');
+    const res = await fetch(url);
     if (!res.ok) { console.error('loadTasks HTTP', res.status); return; }
     state.tasks = await res.json();
   } catch (e) {
@@ -1140,6 +1178,7 @@ function renderBoard() {
 function createTaskCard(t) {
   const card = document.createElement('div');
   card.className = 'task-card';
+  if (t.archived) card.classList.add('archived-card');
   card.draggable = true;
   card.dataset.id = String(t.id);
   card.dataset.status = t.status;
@@ -1202,6 +1241,14 @@ function createTaskCard(t) {
 
   card.appendChild(meta);
 
+  // Child count badge
+  if (t.child_count > 0) {
+    const badge = document.createElement('span');
+    badge.className = 'child-count-badge';
+    badge.textContent = `▸ ${t.child_count} subtask${t.child_count !== 1 ? 's' : ''}`;
+    meta.appendChild(badge);
+  }
+
   // Action buttons
   const actions = document.createElement('div');
   actions.className = 'task-card-actions';
@@ -1224,6 +1271,26 @@ function createTaskCard(t) {
   });
 
   actions.appendChild(sendBtn);
+  if (t.status === 'done' && !t.archived) {
+    const archiveBtn = document.createElement('button');
+    archiveBtn.className = 'task-archive-btn';
+    archiveBtn.textContent = 'Archive';
+    archiveBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${t.id}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        // Include existing fields to avoid server nil-merge gaps for title/status/description
+        body: JSON.stringify({
+          title: t.title,
+          description: t.description || '',
+          status: t.status,
+          archived: true,
+        }),
+      }).then(r => r.ok && loadTasks());
+    });
+    actions.appendChild(archiveBtn);
+  }
   actions.appendChild(delBtn);
   card.appendChild(actions);
 
@@ -1507,6 +1574,104 @@ function openModal(taskId) {
   // Label chips
   renderModalLabelChips();
 
+  // Parent picker population (Step 3)
+  const parentSel = document.getElementById('modal-parent');
+  parentSel.innerHTML = '<option value="">— No parent —</option>';
+  (state.tasks || []).forEach(t => {
+    if (t.id === taskId) return; // self-reference guard
+    if (t.parent_id === taskId) return; // direct-child guard (prevent A→B→A cycles)
+    const opt = document.createElement('option');
+    opt.value = String(t.id);
+    opt.textContent = t.title || '(untitled)';
+    parentSel.appendChild(opt);
+  });
+  parentSel.dataset.original = task.parent_id ? String(task.parent_id) : '';
+  parentSel.value = task.parent_id ? String(task.parent_id) : '';
+
+  // Parent link (Step 3)
+  const parentLinkEl = document.getElementById('modal-parent-link');
+  if (task.parent_id) {
+    const parent = state.tasks.find(t => t.id === task.parent_id);
+    if (parent) {
+      parentLinkEl.innerHTML = '';
+      const span = document.createElement('span');
+      span.className = 'parent-link';
+      span.style.cssText = 'cursor:pointer;color:#5a9;font-size:11px;';
+      span.innerHTML = 'Parent: <u>' + escapeHtml(parent.title) + '</u>';
+      span.addEventListener('click', () => scrollToParent(task.parent_id));
+      parentLinkEl.appendChild(span);
+    } else {
+      parentLinkEl.innerHTML = '<span style="color:#666;font-size:11px;">Parent: (archived or not loaded)</span>';
+    }
+  } else {
+    parentLinkEl.innerHTML = '';
+  }
+
+  // Subtask list (Step 4)
+  const subtasksList = document.getElementById('modal-subtasks-list');
+  subtasksList.innerHTML = '';
+  const children = (state.tasks || []).filter(t => t.parent_id === taskId);
+  if (children.length === 0) {
+    const empty = document.createElement('span');
+    empty.style.cssText = 'color:#666;font-size:11px;';
+    empty.textContent = 'No subtasks';
+    subtasksList.appendChild(empty);
+  } else {
+    children.forEach(child => {
+      const btn = document.createElement('button');
+      btn.className = 'subtask-link';
+      btn.textContent = child.title || '(untitled)';
+      btn.addEventListener('click', () => openModal(child.id));
+      subtasksList.appendChild(btn);
+    });
+  }
+
+  // Wire Add Subtask button via clone/replaceChild (D024 — dedup listeners)
+  const addBtn = document.getElementById('add-subtask-btn');
+  const newAddBtn = addBtn.cloneNode(true);
+  addBtn.parentNode.replaceChild(newAddBtn, addBtn);
+  const capturedTaskId = taskId; // close over taskId, not state.modalTaskId (race-safe)
+  newAddBtn.addEventListener('click', async () => {
+    const title = prompt('Subtask title:');
+    if (!title) return;
+    console.log('[add-subtask] title:', title, 'capturedTaskId:', capturedTaskId);
+    try {
+      // Step 1: Create the task
+      const createRes = await fetch(
+        `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks`,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({title, status: 'planning'}),
+        }
+      );
+      if (!createRes.ok) {
+        const txt = await createRes.text();
+        console.error('add-subtask POST failed', createRes.status, txt);
+        return;
+      }
+      const newTask = await createRes.json();
+      // Step 2: Set parent_id via PUT sentinel
+      const putRes = await fetch(
+        `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${newTask.id}`,
+        {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({title, status: 'planning', parent_id: capturedTaskId}),
+        }
+      );
+      if (!putRes.ok) {
+        const txt = await putRes.text();
+        console.error('add-subtask PUT parent failed', putRes.status, txt);
+        return;
+      }
+      await loadTasks();
+      openModal(capturedTaskId);
+    } catch (e) {
+      console.error('add-subtask error', e);
+    }
+  });
+
   // Show modal
   document.getElementById('modal-overlay').style.display = 'flex';
 }
@@ -1523,13 +1688,22 @@ async function saveModal() {
   // Always send label_ids as array — [] clears all labels per D018 (nil=skip, []=clear)
   const label_ids = Array.from(checkedBoxes).map(cb => parseInt(cb.value, 10));
 
+  // Parent_id sentinel (D025): omit when unchanged, 0 to clear, N to set
+  const parentSel = document.getElementById('modal-parent');
+  const origParent = parentSel.dataset.original;
+  const newParent = parentSel.value;
+  const body = {title, description, status, assignee_id, due_date, label_ids};
+  if (newParent !== origParent) {
+    body.parent_id = newParent === '' ? 0 : parseInt(newParent, 10);
+  }
+
   try {
     const res = await fetch(
       `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${state.modalTaskId}`,
       {
         method: 'PUT',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({title, description, status, assignee_id, due_date, label_ids}),
+        body: JSON.stringify(body),
       }
     );
     if (res.ok) {
@@ -1565,6 +1739,14 @@ async function deleteFromModal() {
 function closeModal() {
   document.getElementById('modal-overlay').style.display = 'none';
   state.modalTaskId = null;
+}
+
+function scrollToParent(parentId) {
+  const card = document.querySelector(`.task-card[data-id="${parentId}"]`);
+  if (!card) return;
+  card.scrollIntoView({behavior: 'smooth', block: 'center'});
+  card.classList.add('task-card-highlight');
+  setTimeout(() => card.classList.remove('task-card-highlight'), 1500);
 }
 
 async function createLabel() {

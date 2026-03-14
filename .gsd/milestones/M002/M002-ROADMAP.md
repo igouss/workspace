@@ -63,7 +63,7 @@ This milestone is complete only when all are true:
 - [x] **S04: GSD Doc Viewer + Navigation Panel** `risk:low` `depends:[]`
   > After this: a GSD tab appears in the workspace sidebar. Clicking it shows the `.gsd/` file tree for the active project. Clicking a file renders it as markdown (using the existing micro-renderer). A structure panel shows the parsed milestone/slice/task hierarchy with done/pending indicators. Verified by loading the active project's own roadmap file.
 
-- [ ] **S03: Parent/Child Task UI** `risk:low` `depends:[S01]`
+- [x] **S03: Parent/Child Task UI** `risk:low` `depends:[S01]`
   > After this: parent task cards show a child count badge (e.g., "2 subtasks"). The card detail modal has a "Subtasks" section listing child tasks, and a "Parent" picker to set or clear a parent. A "Add Subtask" button creates a child task pre-linked to the current parent. Clicking the parent link scrolls to and highlights the parent card.
 
 - [ ] **S05: GSD Agent Integration** `risk:high` `depends:[S01,S04]`

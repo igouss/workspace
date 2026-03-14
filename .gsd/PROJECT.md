@@ -58,6 +58,6 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
 - [ ] M002: Enhanced Workspace — Task Hierarchy, Terminal UX, and GSD Integration
   - [x] S01: Task Data Model Evolution — complete (parent_id/archived schema, full wire format, 11 new contract tests)
   - [x] S02: Quake Terminal + Mode System — complete
-  - [ ] S03: Parent/Child Task UI (depends: S01 ✅)
+  - [x] S03: Parent/Child Task UI — complete (archive toggle, child count badge, parent picker, subtask list, scroll-to-parent highlight)
   - [x] S04: GSD Doc Viewer + Navigation Panel — complete (3 GSD endpoints, sidebar tab, file tree, structure panel, markdown viewer)
   - [ ] S05: GSD Agent Integration (depends: S01 ✅, S04)
