@@ -91,7 +91,7 @@ Consumes: nothing (first slice)
 
 Produces:
 - Task status state machine: `"planning"` → `"in_progress"` → `"testing"` → `"done"` — S05 uses this to compute next status on auto-advance
-- Task wire format stable — agent integration reads `status` and `id` to PATCH position/status after successful run
+- Task wire format stable — agent integration reads `status` and `id` to PUT updated status after successful run
 
 Consumes: nothing (foundational)
 
@@ -133,4 +133,6 @@ The iframe focus problem: when the ttyd iframe is focused, `document.keydown` do
 Use `os.ReadDir` to build the file tree. Files are only served if their resolved absolute path starts with `filepath.Clean(project.Path + "/.gsd/")` — reject any path that escapes via `../`. The structure parser reads roadmap `.md` files and extracts `- [x]` / `- [ ]` lines using regex — no full markdown parser needed. Only reads `*-ROADMAP.md` and `*-PLAN.md` files for structure; all files available in the file viewer.
 
 ### S05: Subprocess Management
-Use `os/exec.CommandContext` with a per-agent `context.CancelFunc` stored in a `sync.Map[taskID → cancel]`. On POST (start): create context, store cancel func, start goroutine that reads stdout line by line and calls `broker.Publish(projectName, Event{Type:"agent_log", Data:line})`. On DELETE (abort): retrieve and call cancel func. On goroutine exit: call `broker.Publish` with `agent_done` event carrying exit code. If exit code 0: PATCH task status to next column via existing `UpdateTask`. The SSE broker already exists (M001 S05) — agent events reuse the same project-scoped stream, distinguished by event type prefix `"agent_"`.
+Use `os/exec.CommandContext` with a per-agent `context.CancelFunc` stored in a `sync.Map[taskID → cancel]`. On POST (start): create context, store cancel func, start goroutine that reads stdout line by line and calls `broker.Publish(projectName, Event{Type:"agent_log", Data:line})`. On DELETE (abort): retrieve and call cancel func. On goroutine exit: call `broker.Publish` with `agent_done` event carrying exit code. If exit code 0: GET the task first, then PUT with all existing field values (`title`, `description`, `status`→next) — bare `{status: next}` will silently zero `title` and `description` (D033; `UpdateTask` always overwrites these fields). Use PUT not PATCH — PATCH is position-reorder only. The SSE broker already exists (M001 S05) — agent events reuse the same project-scoped stream, distinguished by event type prefix `"agent_"`.
+
+Frontend note: `web/index.html` is `go:embed`'d — server restart required after every frontend edit (D034). Before auto-advancing a task's status, check `state.modalTaskId` — if the task's modal is open, refresh the modal after the PUT so the user sees the updated status rather than stale content.
