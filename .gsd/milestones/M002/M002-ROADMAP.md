@@ -57,7 +57,7 @@ This milestone is complete only when all are true:
 - [x] **S01: Task Data Model Evolution** `risk:medium` `depends:[]`
   > After this: `curl -X PUT .../tasks/1 -d '{"archived":true}'` removes a task from the default board list; GET returns it with `?include_archived=true`. The board shows an "Archive" button on done tasks, a toggle to reveal archived tasks, and `parent_id`/`child_count` in the task wire format. Verified by updated contract tests and visual board interaction.
 
-- [ ] **S02: Quake Terminal + Mode System** `risk:medium` `depends:[]`
+- [x] **S02: Quake Terminal + Mode System** `risk:medium` `depends:[]`
   > After this: pressing `~` in command mode slides the terminal panel up/down with a CSS transition. A mode badge ("CMD" / "TERM") is always visible in the terminal bar. Double-ESC switches modes. A maximize button expands the terminal to full viewport (CSS overlay); double-ESC or a close button collapses it. Confirmed with ttyd iframe loaded and focused.
 
 - [ ] **S04: GSD Doc Viewer + Navigation Panel** `risk:low` `depends:[]`

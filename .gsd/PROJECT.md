@@ -53,7 +53,7 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
   - [x] S05: Real-Time SSE — complete
 - [ ] M002: Enhanced Workspace — Task Hierarchy, Terminal UX, and GSD Integration
   - [x] S01: Task Data Model Evolution — complete (parent_id/archived schema, full wire format, 11 new contract tests)
-  - [ ] S02: Quake Terminal + Mode System
+  - [x] S02: Quake Terminal + Mode System — complete
   - [ ] S03: Parent/Child Task UI (depends: S01 ✅)
   - [ ] S04: GSD Doc Viewer + Navigation Panel
   - [ ] S05: GSD Agent Integration (depends: S01 ✅, S04)

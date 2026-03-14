@@ -256,7 +256,7 @@ body {
 .task-del-btn:hover { border-color: #e55 !important; color: #e55 !important; }
 
 /* ===== TERMINAL AREA ===== */
-#terminal-area { display: flex; flex-direction: column; border-top: 1px solid #333; flex: 0 0 auto; }
+#terminal-area { display: flex; flex-direction: column; border-top: 1px solid #333; flex: 0 0 auto; transition: flex 0.2s ease; }
 #terminal-area.expanded { flex: 1 1 40%; min-height: 200px; }
 #terminal-area.collapsed #terminal-wrap { display: none; }
 #terminal-bar {
@@ -270,7 +270,14 @@ body {
 }
 #terminal-bar span { flex: 1; font-size: 13px; font-weight: 600; }
 #terminal-bar .toggle-btn { background: none; border: none; color: #aaa; font-size: 15px; cursor: pointer; }
-#terminal-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#terminal-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+#focus-trap { display: block; }
+#terminal-area.maximized {
+  position: fixed; inset: 0; z-index: 950;
+  flex: none !important; height: 100vh !important;
+  border-top: none;
+}
+#terminal-area.maximized #terminal-bar { border-radius: 0; }
 #terminal-empty-state { flex: 1; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
 #terminal { flex: 1; width: 100%; border: none; background: #1a1a1a; }
 
@@ -547,11 +554,14 @@ body {
     </div>
   </div>
   <div id="terminal-area" class="expanded">
-    <div id="terminal-bar" onclick="toggleTerminal()">
+    <div id="terminal-bar">
       <span id="terminal-label">Terminal</span>
       <button class="toggle-btn" id="terminal-toggle">&#9660;</button>
+      <span id="mode-badge" style="font-size:11px;padding:2px 6px;border-radius:3px;background:#2a4a3a;color:#5a9;font-weight:700;letter-spacing:1px;margin-left:8px;">CMD</span>
+      <button id="maximize-btn" class="toggle-btn" title="Maximize terminal">&#9974;</button>
     </div>
     <div id="terminal-wrap">
+      <div id="focus-trap" tabindex="0" style="position:absolute;inset:0;z-index:1;outline:none;pointer-events:none;"></div>
       <div id="terminal-empty-state">Select or create a session</div>
       <iframe id="terminal" src="" style="display:none"></iframe>
     </div>
@@ -614,6 +624,10 @@ const state = {
   sessions: [],
   currentSession: null,
   modalTaskId: null,
+  termMode: 'CMD',
+  termMaximized: false,
+  lastEscTime: 0,
+  preMaximizeExpanded: true,
 };
 
 // ===== UTILITIES =====
@@ -828,6 +842,11 @@ function openSession(shortName) {
   document.getElementById('terminal-toggle').innerHTML = '&#9660;';
 
   renderSessionPanel();
+
+  // Focus focus-trap in CMD mode so keyboard events land in parent document
+  if (state.termMode === 'CMD') {
+    setTimeout(() => document.getElementById('focus-trap').focus(), 50);
+  }
 }
 
 // ===== TERMINAL TOGGLE =====
@@ -843,6 +862,54 @@ function toggleTerminal() {
     area.classList.add('collapsed');
     area.classList.remove('expanded');
     btn.innerHTML = '&#9650;';
+  }
+}
+
+// ===== MODE SYSTEM =====
+
+function setTermMode(mode) {
+  state.termMode = mode;
+  const trap = document.getElementById('focus-trap');
+  const badge = document.getElementById('mode-badge');
+  if (mode === 'CMD') {
+    trap.style.display = 'block';
+    badge.textContent = 'CMD';
+    badge.style.background = '#2a4a3a';
+    badge.style.color = '#5a9';
+    // Focus after microtask to avoid stealing from active inputs
+    setTimeout(() => { if (state.termMode === 'CMD') trap.focus(); }, 0);
+  } else {
+    trap.style.display = 'none';
+    badge.textContent = 'TERM';
+    badge.style.background = '#4a2a2a';
+    badge.style.color = '#c55';
+  }
+}
+
+function toggleMaximize() {
+  const area = document.getElementById('terminal-area');
+  const btn = document.getElementById('maximize-btn');
+  if (state.termMaximized) {
+    state.termMaximized = false;
+    area.classList.remove('maximized');
+    // Restore pre-maximize expanded/collapsed state
+    if (state.preMaximizeExpanded) {
+      area.classList.add('expanded');
+      area.classList.remove('collapsed');
+      document.getElementById('terminal-toggle').innerHTML = '&#9660;';
+    } else {
+      area.classList.add('collapsed');
+      area.classList.remove('expanded');
+      document.getElementById('terminal-toggle').innerHTML = '&#9650;';
+    }
+    btn.innerHTML = '&#9974;';
+  } else {
+    state.preMaximizeExpanded = !area.classList.contains('collapsed');
+    state.termMaximized = true;
+    area.classList.add('maximized', 'expanded');
+    area.classList.remove('collapsed');
+    document.getElementById('terminal-toggle').innerHTML = '&#9660;';
+    btn.innerHTML = '&#9660;&#9660;';
   }
 }
 
@@ -1432,12 +1499,57 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (e.target === document.getElementById('modal-overlay')) closeModal();
   });
 
-  // Modal: close on Escape key
+  // Keyboard handler: modal Escape → tilde toggle → double-ESC mode flip
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && state.modalTaskId !== null) closeModal();
+    // 1. Modal Escape — highest priority
+    if (e.key === 'Escape' && state.modalTaskId !== null) {
+      closeModal();
+      state.lastEscTime = 0; // reset double-ESC timer after modal close
+      return;
+    }
+    // 2. Tilde — toggle terminal (CMD mode only, no modal)
+    if (e.key === '~' && state.termMode === 'CMD' && state.modalTaskId === null) {
+      e.preventDefault();
+      if (!state.termMaximized) toggleTerminal();
+      return;
+    }
+    // 3. Double-ESC — mode flip (no modal open)
+    if (e.key === 'Escape' && state.modalTaskId === null) {
+      const now = Date.now();
+      if (now - state.lastEscTime < 400) {
+        state.lastEscTime = 0;
+        if (state.termMaximized) {
+          // Exit maximize first on double-ESC
+          toggleMaximize();
+        } else {
+          setTermMode(state.termMode === 'CMD' ? 'TERM' : 'CMD');
+        }
+      } else {
+        state.lastEscTime = now;
+      }
+      return;
+    }
+  });
+
+  // Terminal bar: event listeners replace inline onclick (avoids capturing badge/maximize-btn clicks)
+  document.getElementById('terminal-toggle').addEventListener('click', toggleTerminal);
+  document.getElementById('terminal-label').addEventListener('click', toggleTerminal);
+  document.getElementById('maximize-btn').addEventListener('click', toggleMaximize);
+
+  // Focus-trap blur guard: re-grab focus when in CMD mode and terminal is not collapsed
+  document.getElementById('focus-trap').addEventListener('blur', () => {
+    if (state.termMode === 'CMD') {
+      const area = document.getElementById('terminal-area');
+      if (!area.classList.contains('collapsed')) {
+        setTimeout(() => { if (state.termMode === 'CMD') document.getElementById('focus-trap').focus(); }, 10);
+      }
+    }
   });
 
   await loadProjects();
+
+  // Initialize mode system (ensures badge text and focus-trap state are set)
+  setTermMode('CMD');
 
   if (state.activeProject) {
     // Show kanban columns, hide empty state
