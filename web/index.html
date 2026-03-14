@@ -155,7 +155,130 @@ body {
 }
 .session-del-btn:hover { color: #e55; }
 
-/* ===== MAIN ===== */
+/* ===== GSD PANEL ===== */
+#gsd-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+#gsd-structure {
+  max-height: 200px;
+  overflow-y: auto;
+  border-bottom: 1px solid #333;
+  padding: 6px 0;
+  flex-shrink: 0;
+}
+#gsd-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+  min-height: 0;
+}
+.gsd-struct-milestone {
+  padding: 6px 12px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #888;
+  cursor: pointer;
+}
+.gsd-struct-milestone:hover { color: #aaa; }
+.gsd-struct-slice {
+  padding: 3px 12px 3px 20px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #bbb;
+}
+.gsd-struct-slice:hover { background: #2d2d2d; }
+.gsd-struct-done { color: #5a9; }
+.gsd-struct-pending { color: #666; }
+.gsd-tree-dir {
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: #aaa;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+}
+.gsd-tree-dir:hover { background: #2d2d2d; }
+.gsd-tree-file {
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: #ccc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gsd-tree-file:hover { background: #2d2d2d; color: #e0e0e0; }
+.gsd-tree-file.active {
+  background: #1e3a2a;
+  color: #5a9;
+  font-weight: 600;
+}
+/* ===== GSD VIEWER ===== */
+#gsd-viewer {
+  flex: 1;
+  display: none;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#gsd-viewer-bar {
+  padding: 8px 16px;
+  border-bottom: 1px solid #333;
+  background: #222;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#gsd-viewer-path {
+  flex: 1;
+  font-size: 13px;
+  color: #aaa;
+  font-family: monospace;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#gsd-back-btn {
+  padding: 4px 10px;
+  background: none;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+#gsd-back-btn:hover { background: #2d2d2d; color: #e0e0e0; }
+#gsd-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: #c8e6c9;
+  background: #1e2a1e;
+  min-height: 0;
+}
+#gsd-content h1, #gsd-content h2, #gsd-content h3 { margin: 10px 0 5px; color: #8dc; }
+#gsd-content p { margin: 5px 0; }
+#gsd-content ul { padding-left: 20px; margin: 4px 0; }
+#gsd-content pre { background: #111; border-radius: 3px; padding: 8px; overflow-x: auto; }
+#gsd-content code { background: #222; border-radius: 2px; padding: 0 3px; font-family: monospace; }
+#gsd-content pre code { background: none; padding: 0; }
+
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
 
 /* ===== KANBAN AREA ===== */
@@ -499,7 +622,15 @@ body {
 <body>
 
 <div id="sidebar">
-  <div id="sidebar-header"><span id="app-title">Workspace</span></div>
+  <div id="sidebar-header">
+  <span id="app-title">Workspace</span>
+  <div id="sidebar-tabs" style="display:flex;gap:5px;margin-top:10px;">
+    <button id="tab-board" onclick="setSidebarTab('board')"
+      style="flex:1;padding:4px 0;background:#2d5a3a;border:1px solid #2d5a3a;border-radius:4px;color:#5a9;font-size:11px;font-weight:700;cursor:pointer;letter-spacing:0.5px;">Board</button>
+    <button id="tab-gsd" onclick="setSidebarTab('gsd')"
+      style="flex:1;padding:4px 0;background:transparent;border:1px solid #444;border-radius:4px;color:#888;font-size:11px;font-weight:700;cursor:pointer;letter-spacing:0.5px;">GSD</button>
+  </div>
+</div>
   <div id="project-list"></div>
   <div id="session-panel">
     <div id="session-panel-header">Sessions</div>
@@ -508,6 +639,10 @@ body {
       <button type="submit">+</button>
     </form>
     <div id="session-list"></div>
+  </div>
+  <div id="gsd-panel" style="display:none;">
+    <div id="gsd-structure"></div>
+    <div id="gsd-tree"></div>
   </div>
 </div>
 
@@ -552,6 +687,13 @@ body {
         <div class="kanban-cards"></div>
       </div>
     </div>
+  </div>
+  <div id="gsd-viewer">
+    <div id="gsd-viewer-bar">
+      <button id="gsd-back-btn" onclick="closeGSDViewer()">&#8592; Board</button>
+      <span id="gsd-viewer-path"></span>
+    </div>
+    <div id="gsd-content"></div>
   </div>
   <div id="terminal-area" class="expanded">
     <div id="terminal-bar">
@@ -628,6 +770,11 @@ const state = {
   termMaximized: false,
   lastEscTime: 0,
   preMaximizeExpanded: true,
+  // GSD panel state
+  gsdFiles: [],
+  gsdActiveFile: null,
+  gsdStructure: null,
+  showGSD: false,
 };
 
 // ===== UTILITIES =====
@@ -1482,6 +1629,216 @@ async function loadUsers() {
     console.error('loadUsers error', e);
     state.users = [];
   }
+}
+
+// ===== GSD TAB SYSTEM =====
+
+function setSidebarTab(tab) {
+  state.showGSD = (tab === 'gsd');
+  renderSidebarMode();
+  if (state.showGSD) {
+    loadGSDData();
+  } else {
+    // Switching to Board: close viewer if open so kanban is visible
+    if (state.gsdActiveFile) closeGSDViewer();
+  }
+}
+
+function renderSidebarMode() {
+  const projectList = document.getElementById('project-list');
+  const sessionPanel = document.getElementById('session-panel');
+  const gsdPanel = document.getElementById('gsd-panel');
+  const tabBoard = document.getElementById('tab-board');
+  const tabGsd = document.getElementById('tab-gsd');
+
+  if (state.showGSD) {
+    projectList.style.display = 'none';
+    sessionPanel.style.display = 'none';
+    gsdPanel.style.display = 'flex';
+    // Active tab style
+    tabBoard.style.background = 'transparent';
+    tabBoard.style.borderColor = '#444';
+    tabBoard.style.color = '#888';
+    tabGsd.style.background = '#2d5a3a';
+    tabGsd.style.borderColor = '#2d5a3a';
+    tabGsd.style.color = '#5a9';
+  } else {
+    projectList.style.display = '';
+    sessionPanel.style.display = '';
+    gsdPanel.style.display = 'none';
+    // Active tab style
+    tabBoard.style.background = '#2d5a3a';
+    tabBoard.style.borderColor = '#2d5a3a';
+    tabBoard.style.color = '#5a9';
+    tabGsd.style.background = 'transparent';
+    tabGsd.style.borderColor = '#444';
+    tabGsd.style.color = '#888';
+  }
+}
+
+// ===== GSD DATA LOADING =====
+
+async function loadGSDData() {
+  if (!state.activeProject) return;
+  loadGSDFiles();
+  loadGSDStructure();
+}
+
+async function loadGSDFiles() {
+  if (!state.activeProject) return;
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/gsd/files`);
+    if (!res.ok) { console.error('loadGSDFiles HTTP', res.status); return; }
+    const data = await res.json();
+    state.gsdFiles = data.tree || [];
+  } catch (e) {
+    console.error('loadGSDFiles error', e);
+    state.gsdFiles = [];
+  }
+  renderGSDTree(state.gsdFiles, document.getElementById('gsd-tree'), 0);
+}
+
+async function loadGSDStructure() {
+  if (!state.activeProject) return;
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/gsd/structure`);
+    if (!res.ok) { console.error('loadGSDStructure HTTP', res.status); return; }
+    state.gsdStructure = await res.json();
+  } catch (e) {
+    console.error('loadGSDStructure error', e);
+    state.gsdStructure = null;
+  }
+  renderGSDStructure();
+}
+
+// ===== GSD TREE RENDERER =====
+
+function renderGSDTree(nodes, container, depth) {
+  container.innerHTML = '';
+  if (!nodes || nodes.length === 0) {
+    if (depth === 0) {
+      const empty = document.createElement('div');
+      empty.style.cssText = 'color:#666;font-size:12px;padding:8px 12px;';
+      empty.textContent = 'No files';
+      container.appendChild(empty);
+    }
+    return;
+  }
+  nodes.forEach(node => {
+    const row = document.createElement('div');
+    row.style.paddingLeft = (depth * 12) + 'px';
+
+    if (node.type === 'dir') {
+      row.className = 'gsd-tree-dir';
+      const arrow = document.createElement('span');
+      arrow.textContent = '▶';
+      arrow.style.cssText = 'font-size:9px;transition:transform 0.15s;display:inline-block;';
+      const name = document.createElement('span');
+      name.textContent = node.name;
+      row.appendChild(arrow);
+      row.appendChild(name);
+
+      // Child container
+      const childWrap = document.createElement('div');
+      childWrap.style.display = 'none';
+      let expanded = false;
+
+      row.addEventListener('click', () => {
+        expanded = !expanded;
+        childWrap.style.display = expanded ? '' : 'none';
+        arrow.style.transform = expanded ? 'rotate(90deg)' : '';
+      });
+
+      container.appendChild(row);
+      container.appendChild(childWrap);
+      if (node.children && node.children.length > 0) {
+        renderGSDTree(node.children, childWrap, depth + 1);
+      }
+    } else {
+      row.className = 'gsd-tree-file' + (node.path === state.gsdActiveFile ? ' active' : '');
+      row.textContent = node.name;
+      row.title = node.path;
+      row.addEventListener('click', () => openGSDFile(node.path));
+      container.appendChild(row);
+    }
+  });
+}
+
+// ===== GSD STRUCTURE RENDERER =====
+
+function renderGSDStructure() {
+  const container = document.getElementById('gsd-structure');
+  container.innerHTML = '';
+
+  if (!state.gsdStructure || !state.gsdStructure.milestones || state.gsdStructure.milestones.length === 0) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'color:#666;font-size:12px;padding:6px 12px;';
+    empty.textContent = 'No milestones';
+    container.appendChild(empty);
+    return;
+  }
+
+  state.gsdStructure.milestones.forEach(m => {
+    const msHeader = document.createElement('div');
+    msHeader.className = 'gsd-struct-milestone';
+    msHeader.textContent = m.id + ': ' + (m.title || '');
+    // Click on milestone header → open its roadmap file if it exists
+    msHeader.addEventListener('click', () => {
+      const roadmapPath = '.gsd/milestones/' + m.id + '/' + m.id + '-ROADMAP.md';
+      openGSDFile(roadmapPath);
+    });
+    container.appendChild(msHeader);
+
+    (m.slices || []).forEach(s => {
+      const sliceRow = document.createElement('div');
+      sliceRow.className = 'gsd-struct-slice';
+      const indicator = s.done ? '✓' : '○';
+      const indicatorSpan = document.createElement('span');
+      indicatorSpan.textContent = indicator + ' ';
+      indicatorSpan.className = s.done ? 'gsd-struct-done' : 'gsd-struct-pending';
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = s.id + ': ' + (s.title || '');
+      sliceRow.appendChild(indicatorSpan);
+      sliceRow.appendChild(nameSpan);
+      container.appendChild(sliceRow);
+    });
+  });
+}
+
+// ===== GSD FILE VIEWER =====
+
+async function openGSDFile(path) {
+  if (!state.activeProject || !path) return;
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/gsd/file?path=${encodeURIComponent(path)}`);
+    if (!res.ok) {
+      console.error('openGSDFile HTTP', res.status, path);
+      return;
+    }
+    const data = await res.json();
+    state.gsdActiveFile = path;
+
+    // Show viewer, hide kanban
+    document.getElementById('gsd-viewer').style.display = 'flex';
+    document.getElementById('kanban-area').style.display = 'none';
+
+    // Render content
+    document.getElementById('gsd-viewer-path').textContent = path;
+    document.getElementById('gsd-content').innerHTML = renderMarkdown(data.content || '');
+
+    // Re-render tree to update active highlight
+    renderGSDTree(state.gsdFiles, document.getElementById('gsd-tree'), 0);
+  } catch (e) {
+    console.error('openGSDFile error', e);
+  }
+}
+
+function closeGSDViewer() {
+  state.gsdActiveFile = null;
+  document.getElementById('gsd-viewer').style.display = 'none';
+  document.getElementById('kanban-area').style.display = '';
+  // Re-render tree to clear active highlight
+  renderGSDTree(state.gsdFiles, document.getElementById('gsd-tree'), 0);
 }
 
 // ===== INIT =====

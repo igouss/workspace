@@ -1267,3 +1267,232 @@ func TestProjectTasks_ArchiveSSE(t *testing.T) {
 		t.Fatal("timeout: no task_updated SSE event received within 2s")
 	}
 }
+
+// ── T01: GSD API contract tests ───────────────────────────────────────────────
+
+// newTestServerWithDBAndPath returns the server, DB, and a temp project path.
+// The project "myproj" is registered in the DB pointing at the temp dir.
+func newTestServerWithDBAndPath(t *testing.T) (*httptest.Server, *db.DB, string) {
+	t.Helper()
+
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+
+	projectsRoot := t.TempDir()
+	// "myproj" fake git repo
+	repoPath := filepath.Join(projectsRoot, "myproj")
+	if err := os.MkdirAll(filepath.Join(repoPath, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir myproj/.git: %v", err)
+	}
+
+	if _, err := database.FindOrCreateProject("myproj", repoPath); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	store, err := kanban.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := manager.New()
+	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, sse.NewBroker())
+	return httptest.NewServer(srv), database, repoPath
+}
+
+// TestProjectGSD_Files verifies GET /gsd/files returns a tree with relative paths.
+func TestProjectGSD_Files(t *testing.T) {
+	ts, _, repoPath := newTestServerWithDBAndPath(t)
+	defer ts.Close()
+
+	// Write a small .gsd/ structure
+	gsdDir := filepath.Join(repoPath, ".gsd")
+	if err := os.MkdirAll(filepath.Join(gsdDir, "milestones"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gsdDir, "STATE.md"), []byte("# State\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile STATE.md: %v", err)
+	}
+
+	resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/gsd/files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET gsd/files: got %d, want 200", resp.StatusCode)
+	}
+
+	var result struct {
+		Tree []struct {
+			Name string `json:"name"`
+			Path string `json:"path"`
+			Type string `json:"type"`
+		} `json:"tree"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result.Tree) == 0 {
+		t.Fatal("expected non-empty tree")
+	}
+
+	// All paths must be relative (not absolute)
+	for _, node := range result.Tree {
+		if filepath.IsAbs(node.Path) {
+			t.Errorf("path %q is absolute, want relative", node.Path)
+		}
+		// Must start with .gsd/
+		if !strings.HasPrefix(node.Path, ".gsd/") && node.Path != ".gsd" {
+			t.Errorf("path %q should start with .gsd/", node.Path)
+		}
+	}
+}
+
+// TestProjectGSD_File verifies GET /gsd/file?path=... returns file content.
+func TestProjectGSD_File(t *testing.T) {
+	ts, _, repoPath := newTestServerWithDBAndPath(t)
+	defer ts.Close()
+
+	gsdDir := filepath.Join(repoPath, ".gsd")
+	if err := os.MkdirAll(gsdDir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	content := "# GSD State\nactive: true\n"
+	if err := os.WriteFile(filepath.Join(gsdDir, "STATE.md"), []byte(content), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/gsd/file?path=.gsd/STATE.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET gsd/file: got %d, want 200", resp.StatusCode)
+	}
+
+	var result struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if result.Path != ".gsd/STATE.md" {
+		t.Errorf("path: got %q, want .gsd/STATE.md", result.Path)
+	}
+	if result.Content != content {
+		t.Errorf("content mismatch: got %q, want %q", result.Content, content)
+	}
+}
+
+// TestProjectGSD_FileTraversal verifies that ../path traversal returns 400.
+func TestProjectGSD_FileTraversal(t *testing.T) {
+	ts, _, _ := newTestServerWithDBAndPath(t)
+	defer ts.Close()
+
+	// Attempt path traversal out of .gsd
+	resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/gsd/file?path=.gsd/../../../etc/passwd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("traversal attempt: got %d, want 400", resp.StatusCode)
+	}
+}
+
+// TestProjectGSD_FileMissingGSD verifies GET /gsd/files returns {"tree":[]} when .gsd/ is absent.
+func TestProjectGSD_FileMissingGSD(t *testing.T) {
+	ts, _, _ := newTestServerWithDBAndPath(t)
+	defer ts.Close()
+
+	// No .gsd/ dir created — should return empty tree, not 500
+	resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/gsd/files")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET gsd/files (no .gsd): got %d, want 200", resp.StatusCode)
+	}
+
+	var result struct {
+		Tree []interface{} `json:"tree"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result.Tree) != 0 {
+		t.Errorf("expected empty tree, got %d nodes", len(result.Tree))
+	}
+}
+
+// TestProjectGSD_Structure verifies /gsd/structure parses ROADMAP.md and returns done booleans.
+func TestProjectGSD_Structure(t *testing.T) {
+	ts, _, repoPath := newTestServerWithDBAndPath(t)
+	defer ts.Close()
+
+	// Write a fake ROADMAP.md with one done and one pending slice
+	m001Dir := filepath.Join(repoPath, ".gsd", "milestones", "M001")
+	if err := os.MkdirAll(m001Dir, 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	roadmap := "# My Test Milestone\n\n" +
+		"- [x] **S01: First slice** `est:30m`\n" +
+		"- [ ] **S02: Second slice** `est:45m`\n"
+	if err := os.WriteFile(filepath.Join(m001Dir, "M001-ROADMAP.md"), []byte(roadmap), 0o644); err != nil {
+		t.Fatalf("WriteFile ROADMAP: %v", err)
+	}
+
+	resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/gsd/structure")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET gsd/structure: got %d, want 200", resp.StatusCode)
+	}
+
+	var result struct {
+		Milestones []struct {
+			ID     string `json:"id"`
+			Title  string `json:"title"`
+			Slices []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				Done bool   `json:"done"`
+			} `json:"slices"`
+		} `json:"milestones"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if len(result.Milestones) != 1 {
+		t.Fatalf("expected 1 milestone, got %d", len(result.Milestones))
+	}
+	m := result.Milestones[0]
+	if m.ID != "M001" {
+		t.Errorf("milestone ID: got %q, want M001", m.ID)
+	}
+	if m.Title != "My Test Milestone" {
+		t.Errorf("milestone title: got %q, want My Test Milestone", m.Title)
+	}
+	if len(m.Slices) != 2 {
+		t.Fatalf("expected 2 slices, got %d", len(m.Slices))
+	}
+	if m.Slices[0].ID != "S01" || !m.Slices[0].Done {
+		t.Errorf("S01: got id=%q done=%v, want id=S01 done=true", m.Slices[0].ID, m.Slices[0].Done)
+	}
+	if m.Slices[1].ID != "S02" || m.Slices[1].Done {
+		t.Errorf("S02: got id=%q done=%v, want id=S02 done=false", m.Slices[1].ID, m.Slices[1].Done)
+	}
+}

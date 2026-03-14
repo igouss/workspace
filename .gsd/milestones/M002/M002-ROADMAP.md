@@ -60,7 +60,7 @@ This milestone is complete only when all are true:
 - [x] **S02: Quake Terminal + Mode System** `risk:medium` `depends:[]`
   > After this: pressing `~` in command mode slides the terminal panel up/down with a CSS transition. A mode badge ("CMD" / "TERM") is always visible in the terminal bar. Double-ESC switches modes. A maximize button expands the terminal to full viewport (CSS overlay); double-ESC or a close button collapses it. Confirmed with ttyd iframe loaded and focused.
 
-- [ ] **S04: GSD Doc Viewer + Navigation Panel** `risk:low` `depends:[]`
+- [x] **S04: GSD Doc Viewer + Navigation Panel** `risk:low` `depends:[]`
   > After this: a GSD tab appears in the workspace sidebar. Clicking it shows the `.gsd/` file tree for the active project. Clicking a file renders it as markdown (using the existing micro-renderer). A structure panel shows the parsed milestone/slice/task hierarchy with done/pending indicators. Verified by loading the active project's own roadmap file.
 
 - [ ] **S03: Parent/Child Task UI** `risk:low` `depends:[S01]`

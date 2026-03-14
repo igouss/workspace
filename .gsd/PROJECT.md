@@ -24,6 +24,10 @@ Deployed at `:7690` (behind Caddy at `/workspace`). Working features:
 - **SQLite persistence** — WAL mode, all data survives restart
 - **User auto-provisioning** — Tailscale-User-Login header; dev@local fallback
 
+- **Task archive + parent/child** — archived tasks hidden from board (toggle to reveal); parent_id/archived schema; child count badge; PUT accepts parent_id and archived fields
+- **Quake terminal** — ~ key toggles terminal slide up/down; CMD/TERM mode badge; double-ESC mode switch; maximize overlay; focus-trap pattern for iframe keyboard isolation
+- **GSD Doc Viewer** — GET /gsd/files, /gsd/file, /gsd/structure; sidebar GSD tab with file tree (expand/collapse), structure accordion (✓/○), inline markdown viewer
+
 M001 complete. All 5 slices done. All 10 active requirements (R001–R010) validated. 7 packages, all tests green with -race.
 
 ## Architecture / Key Patterns
@@ -55,5 +59,5 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
   - [x] S01: Task Data Model Evolution — complete (parent_id/archived schema, full wire format, 11 new contract tests)
   - [x] S02: Quake Terminal + Mode System — complete
   - [ ] S03: Parent/Child Task UI (depends: S01 ✅)
-  - [ ] S04: GSD Doc Viewer + Navigation Panel
+  - [x] S04: GSD Doc Viewer + Navigation Panel — complete (3 GSD endpoints, sidebar tab, file tree, structure panel, markdown viewer)
   - [ ] S05: GSD Agent Integration (depends: S01 ✅, S04)

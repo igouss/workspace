@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -70,6 +72,11 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/labels", s.handleProjectLabels)
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/labels", s.handleProjectLabels)
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/labels/{id}", s.handleProjectLabel)
+
+	// GSD doc viewer routes
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/gsd/files", s.handleGSDFiles)
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/gsd/file", s.handleGSDFile)
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/gsd/structure", s.handleGSDStructure)
 
 	return s
 }
@@ -1010,4 +1017,234 @@ func (s *Server) handleProjectLabel(w http.ResponseWriter, r *http.Request) {
 
 	s.broker.Publish(name, sse.Event{Type: "label_deleted", Payload: map[string]any{"id": labelID}})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ── GSD doc viewer handlers ───────────────────────────────────────────────────
+
+// treeNode is one node in the .gsd/ file tree response.
+type treeNode struct {
+	Name     string     `json:"name"`
+	Path     string     `json:"path"`
+	Type     string     `json:"type"` // "file" or "dir"
+	Children []treeNode `json:"children,omitempty"`
+}
+
+// readDirTree recursively reads a directory and returns a slice of treeNodes.
+// root is the absolute gsdRoot; rel is the relative path within root (empty for top level).
+// projPath is the project root path prefix to strip when building node paths.
+func readDirTree(root, rel, projPath string) []treeNode {
+	absDir := filepath.Join(root, rel)
+	entries, err := os.ReadDir(absDir)
+	if err != nil {
+		return nil
+	}
+	nodes := make([]treeNode, 0, len(entries))
+	for _, e := range entries {
+		nodeName := e.Name()
+		nodeRel := filepath.Join(rel, nodeName)
+		absPath := filepath.Join(root, nodeRel)
+		// path relative to project root (strip projPath + separator prefix)
+		nodePath := strings.TrimPrefix(absPath, projPath+string(os.PathSeparator))
+		if e.IsDir() {
+			children := readDirTree(root, nodeRel, projPath)
+			if children == nil {
+				children = []treeNode{}
+			}
+			nodes = append(nodes, treeNode{Name: nodeName, Path: nodePath, Type: "dir", Children: children})
+		} else {
+			nodes = append(nodes, treeNode{Name: nodeName, Path: nodePath, Type: "file"})
+		}
+	}
+	return nodes
+}
+
+// handleGSDFiles handles GET /workspace/api/projects/{name}/gsd/files.
+// Returns the recursive .gsd/ file tree as {"tree": [...]}.
+func (s *Server) handleGSDFiles(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleGSDFiles: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	gsdRoot := filepath.Clean(proj.Path + "/.gsd")
+
+	tree := readDirTree(gsdRoot, "", proj.Path)
+	if tree == nil {
+		// .gsd dir missing or unreadable — return empty tree, not 500
+		tree = []treeNode{}
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"tree": tree})
+}
+
+// handleGSDFile handles GET /workspace/api/projects/{name}/gsd/file?path=...
+// Returns {"path": ..., "content": ...} for a file inside .gsd/.
+// Returns 400 on path traversal or missing path param; 404 on missing file.
+func (s *Server) handleGSDFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	requestedPath := r.URL.Query().Get("path")
+	if requestedPath == "" {
+		http.Error(w, "path required", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleGSDFile: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	gsdRoot := filepath.Clean(proj.Path + "/.gsd")
+	cleanedPath := filepath.Clean(filepath.Join(proj.Path, requestedPath))
+
+	// Security: cleaned path must be strictly under gsdRoot (trailing sep prevents prefix collision)
+	if !strings.HasPrefix(cleanedPath, gsdRoot+string(os.PathSeparator)) {
+		http.Error(w, "path outside .gsd", http.StatusBadRequest)
+		return
+	}
+
+	bytes, err := os.ReadFile(cleanedPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			http.Error(w, "file not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleGSDFile: ReadFile %s: %v", cleanedPath, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"path":    requestedPath,
+		"content": string(bytes),
+	})
+}
+
+var (
+	gsdMilestoneTitleRe = regexp.MustCompile(`(?m)^# (.+)$`)
+	gsdSliceEntryRe     = regexp.MustCompile(`(?m)^- \[(x| )\] \*\*(S\d+): (.+?)\*\*`)
+)
+
+// gsdSlice is one slice entry in the structure response.
+type gsdSlice struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Done bool   `json:"done"`
+}
+
+// gsdMilestone is one milestone in the structure response.
+type gsdMilestone struct {
+	ID     string     `json:"id"`
+	Title  string     `json:"title"`
+	Slices []gsdSlice `json:"slices"`
+}
+
+// handleGSDStructure handles GET /workspace/api/projects/{name}/gsd/structure.
+// Walks gsdRoot/milestones/M*/ dirs, reads *-ROADMAP.md files, parses title and slices.
+func (s *Server) handleGSDStructure(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleGSDStructure: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	gsdRoot := filepath.Clean(proj.Path + "/.gsd")
+	milestonesDir := filepath.Join(gsdRoot, "milestones")
+
+	milestoneEntries, err := os.ReadDir(milestonesDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			// No milestones dir — return empty structure
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{"milestones": []gsdMilestone{}})
+			return
+		}
+		log.Printf("handleGSDStructure: ReadDir milestones %s: %v", milestonesDir, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	milestones := make([]gsdMilestone, 0)
+	mDirRe := regexp.MustCompile(`^M\d+$`)
+
+	for _, me := range milestoneEntries {
+		if !me.IsDir() || !mDirRe.MatchString(me.Name()) {
+			continue
+		}
+		mID := me.Name()
+		mDir := filepath.Join(milestonesDir, mID)
+
+		innerEntries, err := os.ReadDir(mDir)
+		if err != nil {
+			log.Printf("handleGSDStructure: ReadDir %s: %v", mDir, err)
+			continue
+		}
+
+		var roadmapPath string
+		for _, ie := range innerEntries {
+			if !ie.IsDir() && strings.HasSuffix(ie.Name(), "-ROADMAP.md") {
+				roadmapPath = filepath.Join(mDir, ie.Name())
+				break
+			}
+		}
+		if roadmapPath == "" {
+			continue
+		}
+
+		content, err := os.ReadFile(roadmapPath)
+		if err != nil {
+			log.Printf("handleGSDStructure: ReadFile %s: %v", roadmapPath, err)
+			continue
+		}
+
+		// Extract title from first H1 heading
+		title := mID
+		if m := gsdMilestoneTitleRe.FindSubmatch(content); m != nil {
+			title = string(m[1])
+		}
+
+		// Extract slice entries
+		sliceMatches := gsdSliceEntryRe.FindAllSubmatch(content, -1)
+		slices := make([]gsdSlice, 0, len(sliceMatches))
+		for _, sm := range sliceMatches {
+			done := string(sm[1]) == "x"
+			slices = append(slices, gsdSlice{
+				ID:   string(sm[2]),
+				Name: string(sm[3]),
+				Done: done,
+			})
+		}
+
+		milestones = append(milestones, gsdMilestone{
+			ID:     mID,
+			Title:  title,
+			Slices: slices,
+		})
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"milestones": milestones})
 }
