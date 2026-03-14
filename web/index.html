@@ -6,463 +6,1446 @@
 <title>Workspace Manager</title>
 <style>
 * { margin: 0; padding: 0; box-sizing: border-box; }
-body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; background: #1a1a1a; color: #e0e0e0; height: 100vh; display: flex; }
-#sidebar { width: 280px; min-width: 280px; background: #252525; display: flex; flex-direction: column; border-right: 1px solid #333; }
-#sidebar h1 { font-size: 18px; padding: 16px; border-bottom: 1px solid #333; color: #fff; }
-#create-form { padding: 12px; display: flex; gap: 8px; border-bottom: 1px solid #333; }
-#create-form input { flex: 1; padding: 8px 10px; background: #1a1a1a; border: 1px solid #444; border-radius: 4px; color: #e0e0e0; font-size: 13px; outline: none; }
-#create-form input:focus { border-color: #5a9; }
-#create-form button { padding: 8px 14px; background: #5a9; border: none; border-radius: 4px; color: #fff; cursor: pointer; font-size: 13px; white-space: nowrap; }
-#create-form button:hover { background: #4b8; }
-#session-list { flex: 1; overflow-y: auto; padding: 8px; }
-.session-card { background: #2d2d2d; border-radius: 6px; padding: 10px 12px; margin-bottom: 6px; display: flex; align-items: center; cursor: pointer; transition: background 0.15s; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace;
+  background: #1a1a1a;
+  color: #e0e0e0;
+  height: 100vh;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+/* ===== SIDEBAR ===== */
+#sidebar {
+  width: 280px;
+  min-width: 280px;
+  background: #252525;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid #333;
+  overflow: hidden;
+}
+#sidebar-header {
+  padding: 16px;
+  border-bottom: 1px solid #333;
+  flex-shrink: 0;
+}
+#app-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #fff;
+}
+#project-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  min-height: 0;
+}
+.project-item {
+  padding: 9px 12px;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: #ccc;
+  transition: background 0.12s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+  border: 1px solid transparent;
+}
+.project-item:hover { background: #2d2d2d; color: #e0e0e0; }
+.project-item.active {
+  background: #1e3a2a;
+  color: #5a9;
+  border-color: #2d5a3a;
+  font-weight: 600;
+}
+.project-empty { color: #666; font-size: 12px; padding: 8px 4px; text-align: center; }
+
+/* ===== SESSION PANEL ===== */
+#session-panel {
+  flex-shrink: 0;
+  max-height: 300px;
+  overflow-y: auto;
+  border-top: 1px solid #333;
+  display: flex;
+  flex-direction: column;
+}
+#session-panel-header {
+  padding: 10px 12px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: #888;
+  flex-shrink: 0;
+}
+#session-create-form {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px 8px;
+  flex-shrink: 0;
+}
+#session-create-form input {
+  flex: 1;
+  padding: 6px 8px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 12px;
+  outline: none;
+}
+#session-create-form input:focus { border-color: #5a9; }
+#session-create-form button {
+  padding: 6px 10px;
+  background: #5a9;
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 12px;
+  white-space: nowrap;
+}
+#session-create-form button:hover { background: #4b8; }
+#session-list { flex: 1; padding: 0 8px 8px; }
+.session-empty { color: #666; font-size: 12px; padding: 4px; text-align: center; }
+.session-card {
+  background: #2d2d2d;
+  border-radius: 5px;
+  padding: 8px 10px;
+  margin-bottom: 5px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: background 0.12s;
+  border: 1px solid transparent;
+}
 .session-card:hover { background: #353535; }
-.session-card.active { background: #3a4a3a; border: 1px solid #5a9; }
-.session-name { flex: 1; font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-dot { width: 8px; height: 8px; border-radius: 50%; margin-right: 10px; flex-shrink: 0; }
-.status-dot.attached { background: #5a5; }
-.status-dot.detached { background: #666; }
-.delete-btn { background: none; border: none; color: #888; font-size: 18px; cursor: pointer; padding: 0 4px; line-height: 1; }
-.delete-btn:hover { color: #e55; }
-#main { flex: 1; display: flex; flex-direction: column; }
-.session-name-input { flex: 1; padding: 2px 4px; background: #1a1a1a; border: 1px solid #5a9; border-radius: 3px; color: #e0e0e0; font-size: 14px; font-weight: 600; outline: none; min-width: 0; }
-#ctx-menu { position: fixed; background: #2d2d2d; border: 1px solid #444; border-radius: 4px; padding: 4px 0; z-index: 9999; display: none; min-width: 120px; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
-#ctx-menu .ctx-item { padding: 8px 16px; cursor: pointer; font-size: 13px; }
-#ctx-menu .ctx-item:hover { background: #3a3a3a; }
+.session-card.active { background: #1e3a2a; border-color: #2d5a3a; }
+.session-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+.session-dot.attached { background: #5a9; }
+.session-dot.detached { background: #555; }
+.session-name-label {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-del-btn {
+  background: none;
+  border: none;
+  color: #666;
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.session-del-btn:hover { color: #e55; }
 
-/* Kanban area */
+/* ===== MAIN ===== */
+#main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+
+/* ===== KANBAN AREA ===== */
 #kanban-area { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-#kanban-header { padding: 10px 16px; border-bottom: 1px solid #333; background: #222; }
-#task-create-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-#task-create-form input, #task-create-form select { padding: 7px 10px; background: #1a1a1a; border: 1px solid #444; border-radius: 4px; color: #e0e0e0; font-size: 13px; outline: none; }
-#task-create-form input:focus, #task-create-form select:focus { border-color: #5a9; }
-#task-title-input { flex: 1; min-width: 120px; }
-#task-desc-input { flex: 2; min-width: 160px; }
-#task-create-form select { min-width: 110px; }
-#task-create-form button { padding: 7px 14px; background: #5a9; border: none; border-radius: 4px; color: #fff; cursor: pointer; font-size: 13px; white-space: nowrap; }
-#task-create-form button:hover { background: #4b8; }
-
-#kanban-board { flex: 1; display: flex; gap: 12px; padding: 12px; overflow-x: auto; min-height: 0; }
-.kanban-col { flex: 1; min-width: 200px; background: #222; border-radius: 6px; display: flex; flex-direction: column; overflow: hidden; }
-.kanban-col-header { padding: 10px 12px; font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: 0.5px; border-top: 3px solid #666; display: flex; justify-content: space-between; align-items: center; }
-.kanban-col-header .col-count { background: #3a3a3a; border-radius: 10px; padding: 1px 8px; font-size: 11px; font-weight: 600; color: #aaa; }
+#board-header {
+  padding: 10px 16px;
+  border-bottom: 1px solid #333;
+  background: #222;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#board-project-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #e0e0e0;
+  flex: 1;
+}
+#kanban-board {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  overflow-x: auto;
+  min-height: 0;
+}
+#empty-board-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #666;
+  font-size: 15px;
+}
+.kanban-col {
+  flex: 1;
+  min-width: 200px;
+  background: #222;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kanban-col-header {
+  padding: 10px 12px;
+  font-weight: 700;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-top: 3px solid #666;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-shrink: 0;
+}
+.col-count {
+  background: #3a3a3a;
+  border-radius: 10px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #aaa;
+}
 .kanban-col[data-status="planning"] .kanban-col-header { border-color: #666; }
 .kanban-col[data-status="in_progress"] .kanban-col-header { border-color: #5a9; }
 .kanban-col[data-status="testing"] .kanban-col-header { border-color: #fa0; }
 .kanban-col[data-status="done"] .kanban-col-header { border-color: #5a5; }
 .kanban-col.drag-over { outline: 2px dashed #5a9; outline-offset: -2px; }
-.kanban-cards { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-
-.task-card { background: #2d2d2d; border-radius: 6px; padding: 10px 12px; cursor: grab; transition: background 0.15s, transform 0.1s; }
+.kanban-cards {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.task-card {
+  background: #2d2d2d;
+  border-radius: 6px;
+  padding: 10px 12px;
+  cursor: grab;
+  transition: background 0.12s, transform 0.1s;
+  border: 1px solid transparent;
+}
 .task-card:hover { background: #353535; transform: translateY(-1px); }
-.task-card.dragging { opacity: 0.5; }
+.task-card.dragging { opacity: 0.45; }
+.task-card.drag-above { border-top: 2px solid #5a9; }
+.task-card.drag-below { border-bottom: 2px solid #5a9; }
 .task-card-title { font-weight: 600; font-size: 13px; margin-bottom: 4px; }
 .task-card-desc { font-size: 12px; color: #999; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-bottom: 8px; min-height: 16px; }
-.task-card-actions { display: flex; gap: 6px; justify-content: flex-end; }
-.task-card-actions button { background: none; border: 1px solid #444; border-radius: 3px; color: #ccc; font-size: 11px; padding: 3px 8px; cursor: pointer; }
+.task-card-meta { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 6px; }
+.label-chip { font-size: 10px; padding: 1px 6px; border-radius: 8px; font-weight: 600; }
+.task-card-actions { display: flex; gap: 5px; justify-content: flex-end; }
+.task-card-actions button { background: none; border: 1px solid #444; border-radius: 3px; color: #ccc; font-size: 11px; padding: 3px 7px; cursor: pointer; }
 .task-card-actions button:hover { background: #3a3a3a; }
-.task-card-actions .task-send-btn:hover { border-color: #5a9; color: #5a9; }
-.task-card-actions .task-del-btn:hover { border-color: #e55; color: #e55; }
+.task-send-btn:hover { border-color: #5a9 !important; color: #5a9 !important; }
+.task-del-btn:hover { border-color: #e55 !important; color: #e55 !important; }
 
-/* Terminal area */
-#terminal-area { display: flex; flex-direction: column; border-top: 1px solid #333; }
+/* ===== TERMINAL AREA ===== */
+#terminal-area { display: flex; flex-direction: column; border-top: 1px solid #333; flex: 0 0 auto; }
+#terminal-area.expanded { flex: 1 1 40%; min-height: 200px; }
 #terminal-area.collapsed #terminal-wrap { display: none; }
-#terminal-bar { display: flex; align-items: center; padding: 6px 12px; background: #222; cursor: pointer; user-select: none; }
+#terminal-bar {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px;
+  background: #222;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
 #terminal-bar span { flex: 1; font-size: 13px; font-weight: 600; }
-#terminal-bar .toggle-btn { background: none; border: none; color: #aaa; font-size: 16px; cursor: pointer; }
-#terminal-wrap { flex: 1; }
-#terminal { width: 100%; height: 100%; border: none; background: #1a1a1a; }
-#empty-state { flex: 1; display: flex; align-items: center; justify-content: center; color: #666; font-size: 16px; }
+#terminal-bar .toggle-btn { background: none; border: none; color: #aaa; font-size: 15px; cursor: pointer; }
+#terminal-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#terminal-empty-state { flex: 1; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
+#terminal { flex: 1; width: 100%; border: none; background: #1a1a1a; }
+
+/* ===== MODAL ===== */
+#modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+#modal {
+  background: #252525;
+  border-radius: 8px;
+  width: min(720px, 95vw);
+  max-height: 85vh;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+#modal-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+#modal-title {
+  flex: 1;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 8px 10px;
+  outline: none;
+}
+#modal-title:focus { border-color: #5a9; }
+#modal-close {
+  background: none;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 20px;
+  cursor: pointer;
+  padding: 2px 10px;
+  line-height: 1.4;
+}
+#modal-close:hover { background: #3a3a3a; color: #e0e0e0; }
+#modal-meta {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+}
+#modal-meta label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #888;
+}
+#modal-meta select, #modal-due-date {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 13px;
+  padding: 6px 8px;
+  outline: none;
+}
+#modal-meta select:focus, #modal-due-date:focus { border-color: #5a9; }
+#modal-desc-row {
+  display: flex;
+  gap: 12px;
+}
+#modal-desc, #modal-preview {
+  flex: 1;
+  min-height: 160px;
+}
+#modal-desc {
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  padding: 8px;
+  font-family: monospace;
+  font-size: 13px;
+  resize: vertical;
+  outline: none;
+}
+#modal-desc:focus { border-color: #5a9; }
+#modal-preview {
+  background: #1e2a1e;
+  border: 1px solid #3a4a3a;
+  border-radius: 4px;
+  padding: 8px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #c8e6c9;
+}
+#modal-preview h1, #modal-preview h2, #modal-preview h3 { margin: 8px 0 4px; }
+#modal-preview p { margin: 4px 0; }
+#modal-preview ul { padding-left: 20px; margin: 4px 0; }
+#modal-preview pre { background: #111; border-radius: 3px; padding: 8px; overflow-x: auto; }
+#modal-preview code { background: #222; border-radius: 2px; padding: 0 3px; font-family: monospace; }
+#modal-preview pre code { background: none; padding: 0; }
+#modal-labels {
+  border-top: 1px solid #333;
+  padding-top: 12px;
+}
+#modal-labels-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #888;
+  margin-bottom: 8px;
+}
+#label-chips { display: flex; flex-wrap: wrap; margin-bottom: 10px; }
+.modal-label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid #444;
+  border-radius: 12px;
+  margin: 3px;
+  cursor: pointer;
+  font-size: 12px;
+  transition: background 0.1s;
+}
+.modal-label-chip:hover { border-color: #5a9; }
+.modal-label-chip input[type=checkbox] { cursor: pointer; accent-color: #5a9; margin: 0; }
+.label-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+#new-label-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#new-label-name {
+  flex: 1;
+  min-width: 120px;
+  padding: 5px 8px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 13px;
+  outline: none;
+}
+#new-label-name:focus { border-color: #5a9; }
+#new-label-color {
+  width: 36px;
+  height: 30px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+  padding: 2px;
+}
+#new-label-form button {
+  padding: 5px 12px;
+  background: #2d5a3a;
+  border: none;
+  border-radius: 4px;
+  color: #5a9;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+#new-label-form button:hover { background: #3a6a4a; }
+#label-error { font-size: 12px; color: #e55; }
+#modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid #333;
+  padding-top: 12px;
+}
+#modal-delete {
+  margin-right: auto;
+  padding: 7px 16px;
+  background: none;
+  border: 1px solid #644;
+  border-radius: 4px;
+  color: #e55;
+  cursor: pointer;
+  font-size: 13px;
+}
+#modal-delete:hover { background: #3a1a1a; }
+#modal-save {
+  padding: 7px 20px;
+  background: #2d5a3a;
+  border: none;
+  border-radius: 4px;
+  color: #5a9;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+#modal-save:hover { background: #3a6a4a; }
 </style>
 </head>
 <body>
+
 <div id="sidebar">
-  <h1>Workspace</h1>
-  <form id="create-form" onsubmit="createSession(); return false;">
-    <input type="text" id="session-name" placeholder="session name" autocomplete="off">
-    <button type="submit">Create</button>
-  </form>
-  <div id="session-list"></div>
+  <div id="sidebar-header"><span id="app-title">Workspace</span></div>
+  <div id="project-list"></div>
+  <div id="session-panel">
+    <div id="session-panel-header">Sessions</div>
+    <form id="session-create-form" onsubmit="createSession(); return false;">
+      <input type="text" id="session-name-input" placeholder="session name" autocomplete="off">
+      <button type="submit">+</button>
+    </form>
+    <div id="session-list"></div>
+  </div>
 </div>
+
 <div id="main">
   <div id="kanban-area">
-    <div id="kanban-header">
-      <form id="task-create-form" onsubmit="createTask(); return false;">
-        <input type="text" id="task-title-input" placeholder="Task title" autocomplete="off" required>
-        <input type="text" id="task-desc-input" placeholder="Description" autocomplete="off">
-        <select id="task-status-input">
+    <div id="board-header">
+      <span id="board-project-title">Workspace</span>
+      <form id="task-create-form" onsubmit="createTask(); return false;" style="display:none;gap:6px;align-items:center;">
+        <input type="text" id="task-title-input" placeholder="Task title" autocomplete="off"
+               style="padding:5px 8px;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#e0e0e0;font-size:12px;outline:none;width:200px;">
+        <select id="task-status-select"
+                style="padding:5px 8px;background:#1a1a1a;border:1px solid #444;border-radius:4px;color:#e0e0e0;font-size:12px;outline:none;">
           <option value="planning">Planning</option>
           <option value="in_progress">In Progress</option>
           <option value="testing">Testing</option>
           <option value="done">Done</option>
         </select>
-        <button type="submit">Add</button>
+        <button type="submit"
+                style="padding:5px 10px;background:#5a9;border:none;border-radius:4px;color:#fff;cursor:pointer;font-size:12px;">Add</button>
       </form>
     </div>
     <div id="kanban-board">
-      <div class="kanban-col" data-status="planning"
-           ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+      <div id="empty-board-state">&#8592; select a project</div>
+      <div class="kanban-col" data-status="planning" style="display:none"
+           ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="onColDrop(event)">
         <div class="kanban-col-header">Planning <span class="col-count">0</span></div>
         <div class="kanban-cards"></div>
       </div>
-      <div class="kanban-col" data-status="in_progress"
-           ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+      <div class="kanban-col" data-status="in_progress" style="display:none"
+           ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="onColDrop(event)">
         <div class="kanban-col-header">In Progress <span class="col-count">0</span></div>
         <div class="kanban-cards"></div>
       </div>
-      <div class="kanban-col" data-status="testing"
-           ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+      <div class="kanban-col" data-status="testing" style="display:none"
+           ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="onColDrop(event)">
         <div class="kanban-col-header">Testing <span class="col-count">0</span></div>
         <div class="kanban-cards"></div>
       </div>
-      <div class="kanban-col" data-status="done"
-           ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+      <div class="kanban-col" data-status="done" style="display:none"
+           ondragover="onColDragOver(event)" ondragleave="onColDragLeave(event)" ondrop="onColDrop(event)">
         <div class="kanban-col-header">Done <span class="col-count">0</span></div>
         <div class="kanban-cards"></div>
       </div>
     </div>
   </div>
-  <div id="terminal-area">
+  <div id="terminal-area" class="expanded">
     <div id="terminal-bar" onclick="toggleTerminal()">
-      <span>Terminal</span>
+      <span id="terminal-label">Terminal</span>
       <button class="toggle-btn" id="terminal-toggle">&#9660;</button>
     </div>
     <div id="terminal-wrap">
-      <div id="empty-state">Select or create a session</div>
-      <iframe id="terminal" style="display:none"></iframe>
+      <div id="terminal-empty-state">Select or create a session</div>
+      <iframe id="terminal" src="" style="display:none"></iframe>
     </div>
   </div>
 </div>
+
+<div id="modal-overlay" style="display:none">
+  <div id="modal">
+    <div id="modal-header">
+      <input id="modal-title" type="text" placeholder="Task title">
+      <button id="modal-close" onclick="closeModal()">×</button>
+    </div>
+    <div id="modal-meta">
+      <label>Status
+        <select id="modal-status">
+          <option value="planning">Planning</option>
+          <option value="in_progress">In Progress</option>
+          <option value="testing">Testing</option>
+          <option value="done">Done</option>
+        </select>
+      </label>
+      <label>Assignee
+        <select id="modal-assignee">
+          <option value="">Unassigned</option>
+        </select>
+      </label>
+      <label>Due Date
+        <input id="modal-due-date" type="date">
+      </label>
+    </div>
+    <div id="modal-desc-row">
+      <textarea id="modal-desc" placeholder="Description (markdown supported)"></textarea>
+      <div id="modal-preview"></div>
+    </div>
+    <div id="modal-labels">
+      <div id="modal-labels-title">Labels</div>
+      <div id="label-chips"></div>
+      <div id="new-label-form">
+        <input id="new-label-name" placeholder="New label name" autocomplete="off">
+        <input id="new-label-color" type="color" value="#5599aa">
+        <button onclick="createLabel()">Add Label</button>
+        <span id="label-error" style="display:none"></span>
+      </div>
+    </div>
+    <div id="modal-footer">
+      <button id="modal-delete" onclick="deleteFromModal()">Delete Task</button>
+      <button id="modal-save" onclick="saveModal()">Save</button>
+    </div>
+  </div>
+</div>
+
 <script>
-let currentSession = null;
-let ctxMenuTarget = null;
-let terminalCollapsed = false;
+// ===== STATE =====
+const state = {
+  activeProject: null,
+  projects: [],
+  tasks: [],
+  labels: [],
+  users: [],
+  sessions: [],
+  currentSession: null,
+  modalTaskId: null,
+};
 
-// === Session functions (existing) ===
+// ===== UTILITIES =====
 
-async function fetchSessions() {
-  try {
-    const res = await fetch('/workspace/api/sessions');
-    return await res.json();
-  } catch (e) { return []; }
-}
-
-function renderSessions(sessions) {
-  const list = document.getElementById('session-list');
-  list.innerHTML = '';
-  sessions.forEach(s => {
-    const card = document.createElement('div');
-    card.className = 'session-card' + (currentSession === s.name ? ' active' : '');
-    card.innerHTML = `
-      <span class="status-dot ${s.attached ? 'attached' : 'detached'}"></span>
-      <span class="session-name">${escapeHtml(s.name)}</span>
-      <button class="delete-btn" onclick="event.stopPropagation(); deleteSession('${escapeAttr(s.name)}')">&times;</button>
-    `;
-    card.addEventListener('click', () => selectSession(s.name));
-    card.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-      ctxMenuTarget = s.name;
-      const menu = document.getElementById('ctx-menu');
-      menu.style.display = 'block';
-      menu.style.left = e.clientX + 'px';
-      menu.style.top = e.clientY + 'px';
-    });
-    list.appendChild(card);
-  });
-}
-
-function selectSession(name) {
-  currentSession = name;
-  const iframe = document.getElementById('terminal');
-  const empty = document.getElementById('empty-state');
-  iframe.src = '/ttyd/?arg=' + encodeURIComponent(name);
-  iframe.style.display = 'block';
-  empty.style.display = 'none';
-  history.pushState(null, '', '/workspace/?session=' + encodeURIComponent(name));
-  refreshSessions();
-}
-
-async function createSession() {
-  const input = document.getElementById('session-name');
-  const name = input.value.trim();
-  if (!name) return;
-  try {
-    const res = await fetch('/workspace/api/sessions', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({name: name})
-    });
-    if (!res.ok) { alert(await res.text()); return; }
-    input.value = '';
-    await refreshSessions();
-    selectSession(name);
-  } catch (e) { alert('Failed to create session'); }
-}
-
-async function deleteSession(name) {
-  try {
-    await fetch('/workspace/api/sessions/' + encodeURIComponent(name), {method: 'DELETE'});
-    if (currentSession === name) {
-      currentSession = null;
-      document.getElementById('terminal').style.display = 'none';
-      document.getElementById('empty-state').style.display = 'flex';
-    }
-    refreshSessions();
-  } catch (e) { alert('Failed to delete session'); }
-}
-
-async function refreshSessions() {
-  const sessions = await fetchSessions();
-  renderSessions(sessions);
-}
-
-function hideCtxMenu() {
-  document.getElementById('ctx-menu').style.display = 'none';
-}
-
-function startRename(name) {
-  hideCtxMenu();
-  const cards = document.querySelectorAll('.session-card');
-  for (const card of cards) {
-    const span = card.querySelector('.session-name');
-    if (span && span.textContent === name) {
-      const input = document.createElement('input');
-      input.className = 'session-name-input';
-      input.value = name;
-      span.replaceWith(input);
-      input.focus();
-      input.select();
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); commitRename(name, input.value.trim(), input, card); }
-        if (e.key === 'Escape') { input.replaceWith(span); }
-      });
-      input.addEventListener('blur', () => commitRename(name, input.value.trim(), input, card));
-      break;
-    }
-  }
-}
-
-async function commitRename(oldName, newName, input, card) {
-  if (input._committed) return;
-  input._committed = true;
-  if (!newName || newName === oldName) {
-    const span = document.createElement('span');
-    span.className = 'session-name';
-    span.textContent = oldName;
-    input.replaceWith(span);
-    return;
-  }
-  try {
-    const res = await fetch('/workspace/api/sessions/' + encodeURIComponent(oldName), {
-      method: 'PATCH',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({name: newName})
-    });
-    if (!res.ok) {
-      alert(await res.text());
-      const span = document.createElement('span');
-      span.className = 'session-name';
-      span.textContent = oldName;
-      input.replaceWith(span);
-      return;
-    }
-    if (currentSession === oldName) {
-      currentSession = newName;
-      const iframe = document.getElementById('terminal');
-      iframe.src = '/ttyd/?arg=' + encodeURIComponent(newName);
-      history.replaceState(null, '', '/workspace/?session=' + encodeURIComponent(newName));
-    }
-    await refreshSessions();
-  } catch (e) {
-    alert('Failed to rename session');
-    const span = document.createElement('span');
-    span.className = 'session-name';
-    span.textContent = oldName;
-    input.replaceWith(span);
-  }
+function slug(s) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
 }
 
 function escapeHtml(s) {
-  const d = document.createElement('div');
-  d.textContent = s;
-  return d.innerHTML;
+  if (!s) return '';
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-function escapeAttr(s) {
-  return s.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+// ===== PROJECTS =====
+
+async function loadProjects() {
+  try {
+    const active = state.activeProject ? `?active=${encodeURIComponent(state.activeProject)}` : '';
+    const res = await fetch(`/workspace/api/projects${active}`);
+    if (!res.ok) { console.error('loadProjects HTTP', res.status); return; }
+    state.projects = await res.json();
+  } catch (e) {
+    console.error('loadProjects error', e);
+    state.projects = [];
+  }
+  renderProjectList();
 }
 
-document.addEventListener('click', hideCtxMenu);
+function renderProjectList() {
+  const el = document.getElementById('project-list');
+  if (!state.projects || state.projects.length === 0) {
+    el.innerHTML = '<div class="project-empty">No projects found</div>';
+    return;
+  }
+  el.innerHTML = '';
+  state.projects.forEach(p => {
+    const div = document.createElement('div');
+    div.className = 'project-item' + (p.name === state.activeProject ? ' active' : '');
+    div.dataset.name = p.name;
+    div.textContent = p.name;
+    div.addEventListener('click', () => switchProject(p.name));
+    el.appendChild(div);
+  });
+}
 
-// === Terminal toggle ===
+// ===== PROJECT SWITCHER =====
+
+function switchProject(name) {
+  state.activeProject = name;
+
+  // Update URL
+  const u = new URL(location.href);
+  u.searchParams.set('project', name);
+  history.pushState({}, '', u);
+
+  // Update UI
+  renderProjectList();
+  document.getElementById('board-project-title').textContent = name;
+
+  // Show kanban columns, hide empty state
+  document.getElementById('empty-board-state').style.display = 'none';
+  document.querySelectorAll('.kanban-col').forEach(c => c.style.display = '');
+  // Show quick-create form
+  const createForm = document.getElementById('task-create-form');
+  if (createForm) createForm.style.display = 'flex';
+
+  // Load project-scoped data
+  loadTasks();
+  loadLabels();
+  loadSessions().then(() => ensureTerminalSession());
+  connectSSE(name);
+}
+
+// ===== SESSIONS =====
+
+async function loadSessions() {
+  if (!state.activeProject) {
+    state.sessions = [];
+    renderSessionPanel();
+    return;
+  }
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/sessions`);
+    if (!res.ok) { console.error('loadSessions HTTP', res.status); state.sessions = []; }
+    else {
+      const data = await res.json();
+      state.sessions = Array.isArray(data) ? data : [];
+    }
+  } catch (e) {
+    console.error('loadSessions error', e);
+    state.sessions = [];
+  }
+  renderSessionPanel();
+}
+
+// Auto-open a terminal session for the active project.
+// If no sessions exist, create one named "main" in the project directory.
+// Then open whichever session is current or the first available one.
+async function ensureTerminalSession() {
+  if (!state.activeProject) return;
+  if (!state.sessions || state.sessions.length === 0) {
+    // Create default session
+    try {
+      const res = await fetch(
+        `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/sessions`,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name: 'main'}),
+        }
+      );
+      if (res.ok || res.status === 409) {
+        await loadSessions();
+      }
+    } catch (e) {
+      console.error('ensureTerminalSession create error', e);
+      return;
+    }
+  }
+  if (!state.sessions || state.sessions.length === 0) return;
+  // Open current session if still valid, else open first
+  const target = state.sessions.find(s => s.name === state.currentSession)
+    || state.sessions[0];
+  openSession(target.name);
+}
+
+function renderSessionPanel() {
+  const el = document.getElementById('session-list');
+  if (!state.activeProject || !state.sessions || state.sessions.length === 0) {
+    el.innerHTML = '<div class="session-empty">' +
+      (state.activeProject ? 'No sessions' : 'Select a project') + '</div>';
+    return;
+  }
+  el.innerHTML = '';
+  state.sessions.forEach(s => {
+    const card = document.createElement('div');
+    card.className = 'session-card' + (s.name === state.currentSession ? ' active' : '');
+    card.innerHTML =
+      `<span class="session-dot ${s.attached ? 'attached' : 'detached'}"></span>` +
+      `<span class="session-name-label">${escapeHtml(s.name)}</span>` +
+      `<button class="session-del-btn" title="Delete session">&times;</button>`;
+    card.querySelector('.session-del-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteSession(s.name);
+    });
+    card.addEventListener('click', () => openSession(s.name));
+    el.appendChild(card);
+  });
+}
+
+async function createSession() {
+  if (!state.activeProject) return;
+  const input = document.getElementById('session-name-input');
+  const name = input.value.trim();
+  if (!name) return;
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/sessions`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({name}),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error('createSession failed', res.status, txt);
+      return;
+    }
+    input.value = '';
+    await loadSessions();
+  } catch (e) {
+    console.error('createSession error', e);
+  }
+}
+
+async function deleteSession(shortName) {
+  if (!state.activeProject) return;
+  try {
+    const res = await fetch(
+      `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/sessions/${encodeURIComponent(shortName)}`,
+      {method: 'DELETE'}
+    );
+    if (res.status !== 204 && !res.ok) {
+      console.error('deleteSession HTTP', res.status);
+    }
+    if (state.currentSession === shortName) {
+      state.currentSession = null;
+      document.getElementById('terminal').src = '';
+    }
+    await loadSessions();
+  } catch (e) {
+    console.error('deleteSession error', e);
+  }
+}
+
+function openSession(shortName) {
+  if (!state.activeProject) return;
+  const fullName = slug(state.activeProject) + '_' + shortName;
+  const iframe = document.getElementById('terminal');
+  iframe.src = '/ttyd/?arg=' + encodeURIComponent(fullName);
+  iframe.style.display = 'block';
+  document.getElementById('terminal-empty-state').style.display = 'none';
+  state.currentSession = shortName;
+
+  // Ensure terminal is expanded
+  const area = document.getElementById('terminal-area');
+  area.classList.remove('collapsed');
+  area.classList.add('expanded');
+  document.getElementById('terminal-toggle').innerHTML = '&#9660;';
+
+  renderSessionPanel();
+}
+
+// ===== TERMINAL TOGGLE =====
 
 function toggleTerminal() {
   const area = document.getElementById('terminal-area');
   const btn = document.getElementById('terminal-toggle');
-  terminalCollapsed = !terminalCollapsed;
-  if (terminalCollapsed) {
-    area.classList.add('collapsed');
-    btn.innerHTML = '&#9650;';
-  } else {
+  if (area.classList.contains('collapsed')) {
     area.classList.remove('collapsed');
+    area.classList.add('expanded');
     btn.innerHTML = '&#9660;';
-  }
-  applyLayout();
-}
-
-function applyLayout() {
-  const kanban = document.getElementById('kanban-area');
-  const termArea = document.getElementById('terminal-area');
-  if (terminalCollapsed) {
-    kanban.style.flex = '1';
-    termArea.style.flex = '0 0 auto';
-    termArea.style.height = 'auto';
   } else {
-    kanban.style.flex = '1 1 50%';
-    termArea.style.flex = '1 1 50%';
-    termArea.style.height = '';
+    area.classList.add('collapsed');
+    area.classList.remove('expanded');
+    btn.innerHTML = '&#9650;';
   }
 }
 
-// === Kanban / Task functions ===
+// ===== SSE STUB =====
 
-const STATUS_LABELS = {planning: 'Planning', in_progress: 'In Progress', testing: 'Testing', done: 'Done'};
-
-async function fetchTasks() {
-  try {
-    const res = await fetch('/workspace/api/tasks');
-    return await res.json();
-  } catch (e) { return []; }
+let evtSource = null;
+function connectSSE(projectName) {
+  if (evtSource) evtSource.close();
+  evtSource = new EventSource(`/workspace/api/projects/${encodeURIComponent(projectName)}/events`);
+  evtSource.onmessage = (e) => {
+    try {
+      const evt = JSON.parse(e.data);
+      if (evt.type === 'task_created' || evt.type === 'task_updated' || evt.type === 'task_deleted') {
+        loadTasks();
+      }
+    } catch (err) { /* ignore malformed events */ }
+  };
+  evtSource.onerror = () => {
+    // /events route doesn't exist until S05 — close silently, no reconnect loop
+    evtSource.close();
+    evtSource = null;
+  };
 }
 
-function renderKanban(tasks) {
-  const cols = document.querySelectorAll('.kanban-col');
-  cols.forEach(col => {
-    const status = col.dataset.status;
-    const cardsContainer = col.querySelector('.kanban-cards');
-    const countEl = col.querySelector('.col-count');
-    const matching = tasks.filter(t => t.status === status);
-    countEl.textContent = matching.length;
-    cardsContainer.innerHTML = '';
-    matching.forEach(t => {
-      const card = document.createElement('div');
-      card.className = 'task-card';
-      card.draggable = true;
-      card.dataset.taskId = t.id;
-      card.innerHTML = `
-        <div class="task-card-title">${escapeHtml(t.title)}</div>
-        <div class="task-card-desc">${escapeHtml(t.description || '')}</div>
-        <div class="task-card-actions">
-          <button class="task-send-btn" onclick="event.stopPropagation(); sendTaskToTerminal('${t.id}')">Send &#9654;</button>
-          <button class="task-del-btn" onclick="event.stopPropagation(); deleteTask('${t.id}')">&times;</button>
-        </div>
-      `;
-      card.addEventListener('dragstart', (e) => {
-        e.dataTransfer.setData('text/plain', t.id);
-        card.classList.add('dragging');
-      });
-      card.addEventListener('dragend', () => {
-        card.classList.remove('dragging');
-      });
-      cardsContainer.appendChild(card);
+// ===== TASKS (stub — T02 fills renderBoard) =====
+
+async function loadTasks() {
+  if (!state.activeProject) return;
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks`);
+    if (!res.ok) { console.error('loadTasks HTTP', res.status); return; }
+    state.tasks = await res.json();
+  } catch (e) {
+    console.error('loadTasks error', e);
+    state.tasks = [];
+  }
+  renderBoard();
+}
+
+// ===== DRAG STATE =====
+let dragId = null;
+let dragSourceStatus = null;
+let dropTargetId = null;
+let dropHalf = null;
+
+function clearDragIndicators() {
+  document.querySelectorAll('.task-card').forEach(c => {
+    c.classList.remove('drag-above', 'drag-below');
+  });
+}
+
+// ===== BOARD RENDERING =====
+
+function renderBoard() {
+  const statuses = ['planning', 'in_progress', 'testing', 'done'];
+  statuses.forEach(status => {
+    const col = document.querySelector(`.kanban-col[data-status="${status}"]`);
+    if (!col) return;
+    const container = col.querySelector('.kanban-cards');
+    const countBadge = col.querySelector('.col-count');
+
+    // Filter and sort tasks for this column
+    const colTasks = (state.tasks || [])
+      .filter(t => t.status === status)
+      .sort((a, b) => a.position - b.position);
+
+    // Update count badge
+    if (countBadge) countBadge.textContent = colTasks.length;
+
+    // Clear and re-render
+    container.innerHTML = '';
+    colTasks.forEach(t => {
+      const card = createTaskCard(t);
+      container.appendChild(card);
     });
   });
 }
 
-function onDragOver(e) {
-  e.preventDefault();
-  const col = e.currentTarget;
-  col.classList.add('drag-over');
+function createTaskCard(t) {
+  const card = document.createElement('div');
+  card.className = 'task-card';
+  card.draggable = true;
+  card.dataset.id = String(t.id);
+  card.dataset.status = t.status;
+  card.dataset.position = String(t.position);
+
+  // Title
+  const titleDiv = document.createElement('div');
+  titleDiv.className = 'task-card-title';
+  titleDiv.textContent = t.title || '(untitled)';
+  card.appendChild(titleDiv);
+
+  // Description (2-line clamp)
+  const descDiv = document.createElement('div');
+  descDiv.className = 'task-card-desc';
+  descDiv.textContent = t.description || '';
+  card.appendChild(descDiv);
+
+  // Meta row: labels + assignee + due date
+  const meta = document.createElement('div');
+  meta.className = 'task-card-meta';
+
+  // Label chips
+  if (t.labels && t.labels.length > 0) {
+    t.labels.forEach(lbl => {
+      const chip = document.createElement('span');
+      chip.className = 'label-chip';
+      chip.textContent = lbl.name;
+      // Use label color as background with darkened style
+      const bg = lbl.color || '#444';
+      chip.style.background = bg;
+      // Compute contrasting text color (simple luminance check)
+      chip.style.color = labelTextColor(bg);
+      meta.appendChild(chip);
+    });
+  }
+
+  // Assignee badge
+  if (t.assignee) {
+    const badge = document.createElement('span');
+    badge.className = 'label-chip';
+    badge.style.background = '#3a3a5a';
+    badge.style.color = '#aaf';
+    const display = t.assignee.name || t.assignee.login || '';
+    badge.textContent = display
+      ? display.split(/\s+/).map(w => w[0]).join('').toUpperCase().slice(0, 2)
+      : '?';
+    badge.title = display;
+    meta.appendChild(badge);
+  }
+
+  // Due date badge
+  if (t.due_date) {
+    const due = document.createElement('span');
+    due.className = 'label-chip';
+    due.style.background = '#3a2a1a';
+    due.style.color = '#fa0';
+    due.textContent = t.due_date.slice(0, 10); // YYYY-MM-DD
+    meta.appendChild(due);
+  }
+
+  card.appendChild(meta);
+
+  // Action buttons
+  const actions = document.createElement('div');
+  actions.className = 'task-card-actions';
+
+  const sendBtn = document.createElement('button');
+  sendBtn.className = 'task-send-btn';
+  sendBtn.textContent = 'Send';
+  sendBtn.disabled = !state.currentSession;
+  sendBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sendTask(t.id);
+  });
+
+  const delBtn = document.createElement('button');
+  delBtn.className = 'task-del-btn';
+  delBtn.textContent = 'Delete';
+  delBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    deleteTask(t.id);
+  });
+
+  actions.appendChild(sendBtn);
+  actions.appendChild(delBtn);
+  card.appendChild(actions);
+
+  // Card click → open modal (avoid triggering from Send/Delete buttons)
+  card.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    openModal(t.id);
+  });
+
+  // ===== DRAG EVENTS =====
+
+  card.addEventListener('dragstart', (e) => {
+    dragId = String(t.id);
+    dragSourceStatus = t.status;
+    // Small delay so the card visual updates after drag ghost is captured
+    requestAnimationFrame(() => card.classList.add('dragging'));
+  });
+
+  card.addEventListener('dragend', () => {
+    card.classList.remove('dragging');
+    clearDragIndicators();
+    // Remove column highlights
+    document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('drag-over'));
+  });
+
+  card.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation(); // don't let column dragover fire and mess up indicators
+    const rect = card.getBoundingClientRect();
+    const half = e.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+    clearDragIndicators();
+    // Remove column highlights when hovering a card
+    document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('drag-over'));
+    card.classList.add(half === 'above' ? 'drag-above' : 'drag-below');
+    dropTargetId = card.dataset.id;
+    dropHalf = half;
+  });
+
+  card.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation(); // prevent column drop handler from also firing
+    const targetColStatus = card.dataset.status;
+
+    // Cross-column drops are handled by the column drop handler
+    if (dragSourceStatus !== targetColStatus) {
+      // But since we stopped propagation, we need to handle it here
+      clearDragIndicators();
+      document.querySelectorAll('.kanban-col').forEach(c => c.classList.remove('drag-over'));
+      if (!dragId || dragId === card.dataset.id) return;
+      fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${dragId}`, {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({status: targetColStatus}),
+      }).then(r => { if (r.ok) loadTasks(); else console.error('cross-col PUT failed', r.status); });
+      return;
+    }
+
+    // Same column — reorder via PATCH /position
+    if (!dragId || dragId === card.dataset.id) {
+      clearDragIndicators();
+      return;
+    }
+
+    const colCards = Array.from(
+      card.closest('.kanban-cards').querySelectorAll('.task-card')
+    );
+    const targetIdx = colCards.indexOf(card);
+
+    let before_id = null;
+    let after_id = null;
+
+    if (dropHalf === 'above') {
+      // Insert before card: neighbour above is before_id, card itself is after_id
+      before_id = targetIdx > 0 ? parseInt(colCards[targetIdx - 1].dataset.id, 10) : null;
+      after_id = parseInt(card.dataset.id, 10);
+    } else {
+      // Insert after card: card is before_id, neighbour below is after_id
+      before_id = parseInt(card.dataset.id, 10);
+      after_id = targetIdx < colCards.length - 1
+        ? parseInt(colCards[targetIdx + 1].dataset.id, 10)
+        : null;
+    }
+
+    clearDragIndicators();
+
+    fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${dragId}/position`, {
+      method: 'PATCH',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({before_id, after_id}),
+    }).then(r => { if (r.ok) loadTasks(); else console.error('reposition PATCH failed', r.status); });
+  });
+
+  return card;
 }
 
-function onDragLeave(e) {
-  const col = e.currentTarget;
-  col.classList.remove('drag-over');
+// Compute a readable text color for a label background hex
+function labelTextColor(hex) {
+  const c = hex.replace('#', '');
+  if (c.length < 6) return '#fff';
+  const r = parseInt(c.slice(0,2), 16);
+  const g = parseInt(c.slice(2,4), 16);
+  const b = parseInt(c.slice(4,6), 16);
+  // Relative luminance
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  return lum > 140 ? '#111' : '#fff';
 }
 
-async function onDrop(e) {
+// Column-level drag handlers (cross-column indicator; actual drop handled in card.drop for cards,
+// and here for drops onto empty column space)
+function onColDragOver(e) {
   e.preventDefault();
-  const col = e.currentTarget;
-  col.classList.remove('drag-over');
-  const taskId = e.dataTransfer.getData('text/plain');
-  const newStatus = col.dataset.status;
-  if (taskId) {
-    await updateTask(taskId, {status: newStatus});
-    await refreshKanban();
+  e.currentTarget.classList.add('drag-over');
+}
+function onColDragLeave(e) {
+  // Only remove if we're leaving the column entirely (not entering a child card)
+  if (!e.currentTarget.contains(e.relatedTarget)) {
+    e.currentTarget.classList.remove('drag-over');
   }
 }
-
-async function createTask() {
-  const titleInput = document.getElementById('task-title-input');
-  const descInput = document.getElementById('task-desc-input');
-  const statusInput = document.getElementById('task-status-input');
-  const title = titleInput.value.trim();
-  if (!title) return;
-  try {
-    const res = await fetch('/workspace/api/tasks', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({title: title, description: descInput.value.trim(), status: statusInput.value})
-    });
-    if (!res.ok) { alert(await res.text()); return; }
-    titleInput.value = '';
-    descInput.value = '';
-    statusInput.value = 'planning';
-    await refreshKanban();
-  } catch (e) { alert('Failed to create task'); }
+function onColDrop(e) {
+  e.preventDefault();
+  const col = e.currentTarget;
+  col.classList.remove('drag-over');
+  const targetStatus = col.dataset.status;
+  if (!dragId) return;
+  if (dragSourceStatus === targetStatus) return; // within-column handled by card handler
+  // Cross-column: change status via PUT (no position change)
+  fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${dragId}`, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({status: targetStatus}),
+  }).then(r => { if (r.ok) loadTasks(); else console.error('cross-col PUT failed', r.status); });
 }
 
-async function updateTask(id, data) {
+// ===== TASK CRUD =====
+
+async function createTask() {
+  if (!state.activeProject) return;
+  const titleInput = document.getElementById('task-title-input');
+  const statusSelect = document.getElementById('task-status-select');
+  const title = titleInput.value.trim();
+  if (!title) return;
+  const status = statusSelect.value;
   try {
-    await fetch('/workspace/api/tasks/' + encodeURIComponent(id), {
-      method: 'PUT',
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks`, {
+      method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(data)
+      body: JSON.stringify({title, status}),
     });
-  } catch (e) { alert('Failed to update task'); }
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error('createTask failed', res.status, txt);
+      return;
+    }
+    titleInput.value = '';
+    await loadTasks();
+  } catch (e) {
+    console.error('createTask error', e);
+  }
 }
 
 async function deleteTask(id) {
+  if (!state.activeProject) return;
   try {
-    await fetch('/workspace/api/tasks/' + encodeURIComponent(id), {method: 'DELETE'});
-    await refreshKanban();
-  } catch (e) { alert('Failed to delete task'); }
-}
-
-async function sendTaskToTerminal(id) {
-  if (!currentSession) {
-    alert('Select a session first');
-    return;
+    const res = await fetch(
+      `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${id}`,
+      {method: 'DELETE'}
+    );
+    if (res.status !== 204 && !res.ok) {
+      console.error('deleteTask HTTP', res.status);
+    }
+    await loadTasks();
+  } catch (e) {
+    console.error('deleteTask error', e);
   }
+}
+
+async function sendTask(id) {
+  if (!state.activeProject || !state.currentSession) return;
   try {
-    await fetch('/workspace/api/tasks/' + encodeURIComponent(id) + '/send', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({session: currentSession})
-    });
-  } catch (e) { alert('Failed to send task to terminal'); }
+    const res = await fetch(
+      `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${id}/send`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({session: state.currentSession}),
+      }
+    );
+    if (!res.ok) {
+      const txt = await res.text();
+      console.error('sendTask failed', res.status, txt);
+    }
+  } catch (e) {
+    console.error('sendTask error', e);
+  }
 }
 
-async function refreshKanban() {
-  const tasks = await fetchTasks();
-  renderKanban(tasks);
+// ===== MARKDOWN RENDERER =====
+
+function renderMarkdown(md) {
+  if (!md) return '';
+  // escapeHtml FIRST — prevents XSS via <script> in descriptions
+  let html = escapeHtml(md);
+  // Code blocks (must run before inline code)
+  html = html.replace(/```([\s\S]*?)```/g, (_, code) => '<pre><code>' + code.trim() + '</code></pre>');
+  // Inline code
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  // Headers
+  html = html.replace(/^### (.+)$/gm, '<h3>$1</h3>');
+  html = html.replace(/^## (.+)$/gm, '<h2>$1</h2>');
+  html = html.replace(/^# (.+)$/gm, '<h1>$1</h1>');
+  // Bold / italic
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  // Unordered lists
+  html = html.replace(/^- (.+)$/gm, '<li>$1</li>');
+  html = html.replace(/(<li>[\s\S]*?<\/li>)/g, '<ul>$1</ul>');
+  // Paragraphs
+  html = html.replace(/\n\n+/g, '</p><p>');
+  return '<p>' + html + '</p>';
 }
 
-// === Init ===
+// ===== MODAL =====
 
-(async function() {
-  const params = new URLSearchParams(window.location.search);
-  const session = params.get('session');
-  if (session) currentSession = session;
-  await refreshSessions();
-  await refreshKanban();
-  if (currentSession) selectSession(currentSession);
-  applyLayout();
-  setInterval(() => { refreshSessions(); refreshKanban(); }, 5000);
-})();
+function renderModalLabelChips() {
+  const container = document.getElementById('label-chips');
+  container.innerHTML = '';
+  const task = state.tasks.find(t => t.id === state.modalTaskId);
+  const taskLabelIds = new Set((task && task.labels ? task.labels : []).map(l => l.id));
+  (state.labels || []).forEach(l => {
+    const label = document.createElement('label');
+    label.className = 'modal-label-chip';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.value = String(l.id);
+    cb.checked = taskLabelIds.has(l.id);
+    const dot = document.createElement('span');
+    dot.className = 'label-dot';
+    dot.style.background = l.color || '#666';
+    const name = document.createElement('span');
+    name.textContent = l.name;
+    label.appendChild(cb);
+    label.appendChild(dot);
+    label.appendChild(name);
+    container.appendChild(label);
+  });
+}
+
+function openModal(taskId) {
+  const task = state.tasks.find(t => t.id === taskId);
+  if (!task) { console.error('openModal: task not found', taskId); return; }
+  state.modalTaskId = taskId;
+
+  // Populate fields
+  document.getElementById('modal-title').value = task.title || '';
+  document.getElementById('modal-status').value = task.status || 'planning';
+  document.getElementById('modal-due-date').value = task.due_date ? task.due_date.slice(0, 10) : '';
+
+  // Rebuild assignee select from state.users
+  const assigneeSelect = document.getElementById('modal-assignee');
+  assigneeSelect.innerHTML = '<option value="">Unassigned</option>';
+  (state.users || []).forEach(u => {
+    const opt = document.createElement('option');
+    opt.value = String(u.id);
+    opt.textContent = u.name || u.login;
+    assigneeSelect.appendChild(opt);
+  });
+  assigneeSelect.value = task.assignee ? String(task.assignee.id) : '';
+
+  // Description + live preview
+  const descEl = document.getElementById('modal-desc');
+  descEl.value = task.description || '';
+  document.getElementById('modal-preview').innerHTML = renderMarkdown(task.description || '');
+  // Wire live preview — replace any existing listener by cloning
+  const newDesc = descEl.cloneNode(true);
+  descEl.parentNode.replaceChild(newDesc, descEl);
+  newDesc.addEventListener('input', function() {
+    document.getElementById('modal-preview').innerHTML = renderMarkdown(this.value);
+  });
+
+  // Label chips
+  renderModalLabelChips();
+
+  // Show modal
+  document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+async function saveModal() {
+  if (!state.activeProject || !state.modalTaskId) return;
+  const title = document.getElementById('modal-title').value.trim();
+  const status = document.getElementById('modal-status').value;
+  const description = document.getElementById('modal-desc').value;
+  const assigneeVal = document.getElementById('modal-assignee').value;
+  const assignee_id = assigneeVal ? parseInt(assigneeVal, 10) : null;
+  const due_date = document.getElementById('modal-due-date').value || null;
+  const checkedBoxes = document.querySelectorAll('#label-chips input[type=checkbox]:checked');
+  // Always send label_ids as array — [] clears all labels per D018 (nil=skip, []=clear)
+  const label_ids = Array.from(checkedBoxes).map(cb => parseInt(cb.value, 10));
+
+  try {
+    const res = await fetch(
+      `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${state.modalTaskId}`,
+      {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({title, description, status, assignee_id, due_date, label_ids}),
+      }
+    );
+    if (res.ok) {
+      await loadTasks();
+      closeModal();
+    } else {
+      const txt = await res.text();
+      console.error('saveModal PUT failed', res.status, txt);
+    }
+  } catch (e) {
+    console.error('saveModal error', e);
+  }
+}
+
+async function deleteFromModal() {
+  if (!state.activeProject || !state.modalTaskId) return;
+  try {
+    const res = await fetch(
+      `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/tasks/${state.modalTaskId}`,
+      {method: 'DELETE'}
+    );
+    if (res.status === 204 || res.ok) {
+      await loadTasks();
+      closeModal();
+    } else {
+      console.error('deleteFromModal HTTP', res.status);
+    }
+  } catch (e) {
+    console.error('deleteFromModal error', e);
+  }
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').style.display = 'none';
+  state.modalTaskId = null;
+}
+
+async function createLabel() {
+  if (!state.activeProject) return;
+  const nameInput = document.getElementById('new-label-name');
+  const colorInput = document.getElementById('new-label-color');
+  const errorEl = document.getElementById('label-error');
+  const name = nameInput.value.trim();
+  if (!name) return;
+  errorEl.style.display = 'none';
+
+  try {
+    const res = await fetch(
+      `/workspace/api/projects/${encodeURIComponent(state.activeProject)}/labels`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({name, color: colorInput.value}),
+      }
+    );
+    if (res.status === 201) {
+      nameInput.value = '';
+      colorInput.value = '#5599aa';
+      await loadLabels();
+      // Re-render chips without resetting other modal fields
+      renderModalLabelChips();
+    } else if (res.status === 409) {
+      errorEl.textContent = 'label already exists';
+      errorEl.style.display = 'inline';
+      setTimeout(() => { errorEl.style.display = 'none'; }, 3000);
+    } else {
+      const txt = await res.text();
+      console.error('createLabel failed', res.status, txt);
+    }
+  } catch (e) {
+    console.error('createLabel error', e);
+  }
+}
+
+// ===== LABELS (stub — T03 fills renderLabels) =====
+
+async function loadLabels() {
+  if (!state.activeProject) return;
+  try {
+    const res = await fetch(`/workspace/api/projects/${encodeURIComponent(state.activeProject)}/labels`);
+    if (!res.ok) { console.error('loadLabels HTTP', res.status); return; }
+    state.labels = await res.json();
+  } catch (e) {
+    console.error('loadLabels error', e);
+    state.labels = [];
+  }
+}
+
+// ===== USERS (stub) =====
+
+async function loadUsers() {
+  try {
+    const res = await fetch('/workspace/api/users');
+    if (!res.ok) { state.users = []; return; }
+    state.users = await res.json();
+  } catch (e) {
+    console.error('loadUsers error', e);
+    state.users = [];
+  }
+}
+
+// ===== INIT =====
+
+document.addEventListener('DOMContentLoaded', async () => {
+  const params = new URLSearchParams(location.search);
+  const projectParam = params.get('project');
+  if (projectParam) {
+    state.activeProject = projectParam;
+    document.getElementById('board-project-title').textContent = projectParam;
+  }
+
+  // Modal: close on overlay click (but not on inner modal click)
+  document.getElementById('modal-overlay').addEventListener('click', (e) => {
+    if (e.target === document.getElementById('modal-overlay')) closeModal();
+  });
+
+  // Modal: close on Escape key
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && state.modalTaskId !== null) closeModal();
+  });
+
+  await loadProjects();
+
+  if (state.activeProject) {
+    // Show kanban columns, hide empty state
+    document.getElementById('empty-board-state').style.display = 'none';
+    document.querySelectorAll('.kanban-col').forEach(c => c.style.display = '');
+
+    await loadUsers();
+    switchProject(state.activeProject);
+  }
+});
 </script>
-<div id="ctx-menu">
-  <div class="ctx-item" onclick="startRename(ctxMenuTarget)">Rename</div>
-</div>
 </body>
 </html>

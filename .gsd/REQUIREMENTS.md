@@ -12,7 +12,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S02
 - Supporting slices: M001/S04
-- Validation: advanced (S02 — discovery + DB + API live; frontend switch pending S04)
+- Validation: validated (S04 — full browser flow: project switcher renders discovered repos, URL param drives state, board/sessions/labels reload on switch)
 - Notes: Discovery is git repos only (presence of .git dir). Active project stored in URL param (`?project=name`). GET /workspace/api/projects live with active flag.
 
 ### R002 — Per-Project Kanban Board
@@ -23,7 +23,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S03
 - Supporting slices: M001/S01, M001/S04
-- Validation: advanced (S03 — DB contract + all 10 API routes tested; frontend rendering pending S04)
+- Validation: validated (S04 — full browser flow: tasks scoped to project, all CRUD works in browser, project isolation enforced end-to-end)
 - Notes: Board is shared (all users of the project see the same board). Project scoping enforced at DB level (project_id FK) and API level (project-not-found 404 on all routes).
 
 ### R003 — Per-Project Terminal Sessions
@@ -34,7 +34,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S02
 - Supporting slices: M001/S04
-- Validation: advanced (S02 — session namespace API live; full integration pending S04)
+- Validation: validated (S04 — session CRUD panel functional, ttyd iframe loads with correct project-scoped slug name verified via DevTools)
 - Notes: Namespacing via tmux session name prefix: `{slug}_{session_name}` (underscore, not colon — D014). Session CRUD routes live.
 
 ### R004 — Multi-User Support
@@ -67,7 +67,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S04
 - Supporting slices: M001/S03
-- Validation: mapped
+- Validation: validated (S04 — full modal flow: open, edit all fields, live markdown preview, save via PUT, delete via DELETE; all 6 markdown patterns confirmed)
 - Notes: Markdown rendered client-side with an embedded micro-renderer (no external CDN dependency)
 
 ### R007 — Drag Reorder Within Columns
@@ -78,7 +78,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S03
 - Supporting slices: M001/S04
-- Validation: advanced (S03 — RepositionTask all 4 edge cases tested, PATCH /position route live; drag UI pending S04)
+- Validation: validated (S04 — within-column PATCH reorder verified; correct before_id/after_id for prepend/append/middle cases; order persists on reload)
 - Notes: Stored as float `position` field; gaps left for future inserts (1000, 2000, 3000...). Reposition uses midpoint algorithm.
 
 ### R008 — Card Labels / Tags
@@ -89,7 +89,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M001/S03
 - Supporting slices: M001/S04
-- Validation: advanced (S03 — label CRUD tested, duplicate 409 confirmed, task_labels bulk load no N+1; color picker UI pending S04)
+- Validation: validated (S04 — label create/assign/clear all work in modal; 409 duplicate handled inline; colored chips render on cards)
 - Notes: Labels are project-scoped. Many-to-many via task_labels join table. Duplicate detection via ErrLabelExists sentinel (HTTP 409).
 
 ### R009 — SQLite Persistence
@@ -166,16 +166,16 @@ This file is the explicit capability and coverage contract for the project.
 
 | ID | Class | Status | Primary owner | Supporting | Proof |
 |---|---|---|---|---|---|
-| R001 | primary-user-loop | active | M001/S02 | M001/S04 | advanced (S02) |
-| R002 | primary-user-loop | active | M001/S03 | M001/S01, M001/S04 | advanced (S03) |
-| R003 | primary-user-loop | active | M001/S02 | M001/S04 | advanced (S02) |
+| R001 | primary-user-loop | active | M001/S02 | M001/S04 | validated (S04) |
+| R002 | primary-user-loop | active | M001/S03 | M001/S01, M001/S04 | validated (S04) |
+| R003 | primary-user-loop | active | M001/S02 | M001/S04 | validated (S04) |
 | R004 | core-capability | active | M001/S01 | M001/S03, M001/S04 | validated (S01) |
 | R005 | core-capability | active | M001/S01 | none | validated (S01) |
-| R006 | primary-user-loop | active | M001/S04 | M001/S03 | mapped |
-| R007 | primary-user-loop | active | M001/S03 | M001/S04 | advanced (S03) |
-| R008 | primary-user-loop | active | M001/S03 | M001/S04 | advanced (S03) |
+| R006 | primary-user-loop | active | M001/S04 | M001/S03 | validated (S04) |
+| R007 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
+| R008 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
 | R009 | quality-attribute | active | M001/S01 | none | validated (S01) |
-| R010 | core-capability | active | M001/S05 | M001/S04 | mapped |
+| R010 | core-capability | active | M001/S05 | M001/S04 | advanced (S04 — SSE stub wired; broker pending S05) |
 | R011 | differentiator | deferred | none | none | unmapped |
 | R012 | differentiator | deferred | none | none | unmapped |
 | R013 | anti-feature | out-of-scope | none | none | n/a |
@@ -185,6 +185,6 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 10
 - Mapped to slices: 10
-- Validated: 3 (R004, R005, R009 — S01 contract tests)
-- Advanced (backend proved, frontend pending): 5 (R001, R003 — S02 APIs live; R002, R007, R008 — S03 APIs live)
+- Validated: 9 (R001, R002, R003, R004, R005, R006, R007, R008, R009 — all proved through S04 browser flow or S01 contract tests)
+- Advanced (stub wired, full proof pending): 1 (R010 — SSE EventSource stub in place; broker pending S05)
 - Unmapped active requirements: 0

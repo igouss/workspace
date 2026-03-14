@@ -10,18 +10,21 @@ A developer opens the browser, picks a project, sees the shared team board for t
 
 ## Current State
 
-Prototype deployed at `:7690` (behind Caddy at `/workspace`). Working features:
-- tmux session management (create, delete, rename, attach via ttyd iframe)
-- Single-project Kanban board (4 columns: planning/in_progress/testing/done)
-- Task CRUD (create, update, delete, drag-and-drop between columns)
-- "Send to terminal" — sends task text to a tmux session
-- **SQLite-backed store** (`~/.local/share/workspace-manager/data.db`) — WAL mode, FK enforcement
-- **User auto-provisioning** from `Tailscale-User-Login` header on every request; `dev@local` fallback
-- **Auth middleware** wired into all routes — user identity attached to request context
-- tasks.json auto-migrated to SQLite "workspace" project on first startup
-- **Full Kanban v2 API** — 10 routes: task CRUD, position reorder (midpoint), label CRUD, bulk label embed, assignee embed, project-scoped 404s, HTTP 409 on label duplicate
+Deployed at `:7690` (behind Caddy at `/workspace`). Working features:
+- **Multi-project switcher** — sidebar lists all git repos in ~/IdeaProjects/, URL `?project=name` drives active project
+- **Per-project session panel** — create/delete tmux sessions scoped to project; click to open ttyd iframe with correct slug-prefixed session name
+- **Full kanban board** — 4 columns (planning/in_progress/testing/done), tasks sorted by position, label chips, assignee badges, due date badges
+- **Quick-create form** — add tasks from board header
+- **Within-column drag reorder** — PATCH /position with correct before_id/after_id; order persists
+- **Cross-column drag** — PUT /tasks/:id with new status; no PATCH
+- **Card detail modal** — title, status, assignee picker, description textarea + live markdown preview, labels with color picker, due date, save (PUT), delete (DELETE)
+- **Inline markdown renderer** — headers, bold, italic, lists, code blocks, inline code; XSS-safe
+- **Label management** — create per-project labels with color; assign/unassign in modal; 409 duplicate handled
+- **SSE stub** — EventSource wired, silently closes on 404 (ready for S05 broker activation)
+- **SQLite persistence** — WAL mode, all data survives restart
+- **User auto-provisioning** — Tailscale-User-Login header; dev@local fallback
 
-M001/S03 complete. Full task + label API live — 10 new routes, project-scoped CRUD, position reorder, label CRUD with 409 on duplicate, bulk label load (no N+1). All 57 tests pass.
+M001/S04 complete. Full browser flow works end-to-end. 9 of 10 active requirements validated. All 57 tests pass.
 
 ## Architecture / Key Patterns
 
@@ -45,6 +48,6 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
 - [ ] M001: Full multi-project workspace — project switching, shared kanban, multi-user, full card detail, real-time updates
   - [x] S01: SQLite Foundation + Auth — complete
   - [x] S02: Project System — complete
-  - [x] S03: Kanban v2 Backend
-  - [ ] S04: Frontend v2
+  - [x] S03: Kanban v2 Backend — complete
+  - [x] S04: Frontend v2 — complete
   - [ ] S05: Real-Time SSE

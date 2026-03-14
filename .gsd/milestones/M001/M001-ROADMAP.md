@@ -59,7 +59,7 @@ This milestone is complete only when all are true:
 - [x] **S03: Kanban v2 Backend** `risk:low` `depends:[S01,S02]`
   > After this: Full task API is live — tasks scoped to project, full fields (assignee, labels, due_date, position), labels CRUD, position-based reorder all returning correct JSON. Tests pass.
 
-- [ ] **S04: Frontend v2** `risk:medium` `depends:[S01,S02,S03]`
+- [x] **S04: Frontend v2** `risk:medium` `depends:[S01,S02,S03]`
   > After this: Full browser flow works end-to-end — project switcher, card modal with markdown+assignee+labels+due date, drag reorder within columns, per-project terminal sessions. The app looks and behaves like a real product.
 
 - [ ] **S05: Real-Time SSE** `risk:low` `depends:[S03,S04]`
