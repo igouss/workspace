@@ -1,6 +1,7 @@
 import type { Task } from '../types';
 import { labelTextColor, updateTask } from '../api';
-import { activeProject, loadTasks } from '../state';
+import { activeProject, loadTasks, agentRunning } from '../state';
+import { getCardDragProps } from '../hooks/useDragDrop';
 
 interface Props {
   task: Task;
@@ -21,11 +22,16 @@ export function TaskCard({ task, onClick }: Props) {
     await loadTasks();
   }
 
+  const project = activeProject.value ?? '';
+  const dragProps = getCardDragProps(task, project);
+  const isRunning = agentRunning.value.has(task.id);
+
   return (
     <div
-      class={`task-card${task.archived ? ' archived-card' : ''}`}
+      class={`task-card${task.archived ? ' archived-card' : ''}${isRunning ? ' card--running' : ''}`}
       data-id={String(task.id)}
       onClick={onClick}
+      {...dragProps}
     >
       <div class="task-card-title">{task.title}</div>
       <div class="task-card-meta">

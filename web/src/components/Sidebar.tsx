@@ -1,5 +1,6 @@
 import { activeProject, projects, showGSD, switchProject } from '../state';
 import { SessionPanel } from './SessionPanel';
+import { GSDPanel } from './GSDPanel';
 
 export function Sidebar() {
   return (
@@ -24,7 +25,11 @@ export function Sidebar() {
         </div>
       </div>
 
-      <div id="project-list">
+      {/* Project list — hidden when GSD tab is active */}
+      <div
+        id="project-list"
+        style={{ display: showGSD.value ? 'none' : undefined }}
+      >
         {projects.value.length === 0
           ? <div class="project-empty">No projects found</div>
           : projects.value.map((p) => (
@@ -40,7 +45,20 @@ export function Sidebar() {
         }
       </div>
 
-      <SessionPanel />
+      {/* Session panel — hidden when GSD tab is active */}
+      {!showGSD.value && <SessionPanel />}
+
+      {/*
+        GSD panel — visible when GSD tab is active.
+        Must be in Sidebar (not App.tsx) to satisfy gsd-tab E2E which checks
+        #gsd-panel visibility alongside #project-list.
+      */}
+      <div
+        id="gsd-panel"
+        style={{ display: showGSD.value ? 'block' : 'none' }}
+      >
+        <GSDPanel />
+      </div>
     </aside>
   );
 }

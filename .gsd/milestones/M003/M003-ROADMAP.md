@@ -62,7 +62,7 @@ This milestone is complete only when all are true:
 - [x] **S03: Core Layout Components** `risk:medium` `depends:[S02]`
   > After this: the full app layout renders from Preact — sidebar project list, project switching, session panel, kanban columns with cards, board header; `npm run e2e` kanban-render and project-switch tests pass
 
-- [ ] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
+- [x] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
   > After this: full interactivity works in Preact — task modal (all fields, save, delete), live SSE updates, drag-drop reorder and cross-column move, terminal toggle + maximize, archive toggle, subtask panel; all drag and modal E2E tests pass
 
 - [ ] **S05: GSD Viewer + Agent + E2E Green** `risk:low` `depends:[S04]`

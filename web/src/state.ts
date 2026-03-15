@@ -4,6 +4,17 @@ import { getProjects, getTasks, getSessions, getLabels, getUsers } from './api';
 
 export const modalTask = signal<Task | null>(null);
 
+// GSD viewer state — selectedFile drives both the sidebar highlight and the main pane.
+export const gsdSelectedFile = signal<string | null>(null);
+
+// Agent runtime state — IMPORTANT: always replace (not mutate) to trigger signal re-render.
+// Wrong:  agentRunning.value.add(id)       — mutates existing Set, no re-render
+// Right:  agentRunning.value = new Set([...agentRunning.value, id])
+export const agentRunning = signal<Set<number>>(new Set<number>());
+// Wrong:  agentLogLines.value[id] = [...]  — mutates existing object, no re-render
+// Right:  agentLogLines.value = { ...agentLogLines.value, [id]: lines }
+export const agentLogLines = signal<Record<number, string[]>>({});
+
 // ── Module-level signals ──────────────────────────────────────────────────────
 
 export const activeProject = signal<string | null>(

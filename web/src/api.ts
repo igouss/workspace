@@ -133,8 +133,26 @@ export function getGSDFile(project: string, path: string): Promise<string> {
   return fetch(`${BASE}/projects/${encodeURIComponent(project)}/gsd/file?path=${encodeURIComponent(path)}`)
     .then(r => {
       if (!r.ok) throw new Error(`${r.status}`);
-      return r.text();
+      return r.json().then((d: { path: string; content: string }) => d.content);
     });
+}
+
+export function startAgent(project: string, taskId: number): Promise<void> {
+  return fetch(
+    `${BASE}/projects/${encodeURIComponent(project)}/tasks/${taskId}/agent`,
+    { method: 'POST' }
+  ).then(r => {
+    if (!r.ok && r.status !== 202) throw new Error(`${r.status}`);
+  });
+}
+
+export function abortAgent(project: string, taskId: number): Promise<void> {
+  return fetch(
+    `${BASE}/projects/${encodeURIComponent(project)}/tasks/${taskId}/agent`,
+    { method: 'DELETE' }
+  ).then(r => {
+    if (!r.ok) throw new Error(`${r.status}`);
+  });
 }
 
 /**

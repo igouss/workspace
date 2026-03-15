@@ -1,8 +1,12 @@
 import { useEffect } from 'preact/hooks';
 import { loadProjects, loadUsers, modalTask } from '../state';
+import { useSSE } from '../hooks/useSSE';
 import { Sidebar } from './Sidebar';
 import { BoardHeader } from './BoardHeader';
 import { KanbanBoard } from './KanbanBoard';
+import { TaskModal } from './TaskModal';
+import { QuakeTerminal } from './QuakeTerminal';
+import { GSDViewer } from './GSDViewer';
 import type { Task } from '../types';
 
 export function App() {
@@ -10,6 +14,8 @@ export function App() {
     loadProjects();
     loadUsers();
   }, []);
+
+  useSSE();
 
   function openModal(t: Task) {
     modalTask.value = t;
@@ -21,18 +27,12 @@ export function App() {
       <main id="main">
         <BoardHeader />
         <KanbanBoard onCardClick={openModal} />
+        {/* GSDViewer: full markdown content pane, shown/hidden via showGSD signal */}
+        <GSDViewer />
       </main>
-      <div
-        id="modal-overlay"
-        style={{ display: modalTask.value ? 'flex' : 'none' }}
-        onClick={() => { modalTask.value = null; }}
-      >
-        <div id="modal" onClick={(e) => e.stopPropagation()}>
-          <input id="modal-title" value={modalTask.value?.title ?? ''} readOnly />
-          <button id="modal-save">Save</button>
-          <button id="modal-close" onClick={() => { modalTask.value = null; }}>✕</button>
-        </div>
-      </div>
+      {/* QuakeTerminal: collapsible terminal panel below main */}
+      <QuakeTerminal />
+      <TaskModal />
     </div>
   );
 }
