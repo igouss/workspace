@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"workspace-manager/internal/db"
@@ -45,7 +46,7 @@ func newTestServer(t *testing.T) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), projectsRoot
 }
 
@@ -298,9 +299,10 @@ func TestUnknownPath(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// Must be 404, NOT 502 — if the server dies/panics on unknown paths, Caddy returns 502
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("GET unknown API path: got %d, want 404 (a 502 means server is broken)", resp.StatusCode)
+	// SPA routing: unknown /workspace/* paths serve index.html (200), not 404.
+	// A 502 means the server died/panicked — that's the real failure mode to guard against.
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("GET unknown API path: got %d, want 200 (SPA fallback); a 502 means server is broken", resp.StatusCode)
 	}
 }
 
@@ -467,7 +469,7 @@ func newTestServerWithDB(t *testing.T) (*httptest.Server, *db.DB) {
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database
 }
 
@@ -1297,7 +1299,7 @@ func newTestServerWithDBAndPath(t *testing.T) (*httptest.Server, *db.DB, string)
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database, repoPath
 }
 
@@ -1525,7 +1527,7 @@ func newAgentTestServer(t *testing.T) (*httptest.Server, *server.Server, *db.DB,
 	}
 	mgr := manager.New()
 	broker := sse.NewBroker()
-	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, broker)
+	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, broker)
 	ts := httptest.NewServer(srv)
 	return ts, srv, database, repoPath
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -38,7 +39,7 @@ func serverSlug(s string) string {
 type Server struct {
 	mgr          *manager.Manager
 	store        *kanban.Store
-	indexHTML    []byte
+	webFS        fs.FS
 	mux          *http.ServeMux
 	db           *db.DB
 	projectsRoot string
@@ -47,19 +48,52 @@ type Server struct {
 	AgentCmd     string   // default "gsd"; settable in tests
 }
 
-func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
+func New(mgr *manager.Manager, webFS fs.FS, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
 	s := &Server{
 		mgr:          mgr,
 		store:        store,
-		indexHTML:    indexHTML,
+		webFS:        webFS,
 		mux:          http.NewServeMux(),
 		db:           database,
 		projectsRoot: projectsRoot,
 		broker:       broker,
 		AgentCmd:     "gsd",
 	}
-	s.mux.HandleFunc("/workspace", s.handleIndex)
+	s.mux.HandleFunc("/workspace", s.handleWorkspace)
 	s.mux.HandleFunc("/workspace/", s.handleWorkspace)
+
+	// Legacy session routes (v1 API)
+	s.mux.HandleFunc("/workspace/api/sessions", s.handleSessions)
+	s.mux.HandleFunc("/workspace/api/sessions/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/workspace/api/sessions/")
+		if name == "" {
+			http.Error(w, "session name required", http.StatusBadRequest)
+			return
+		}
+		s.handleSession(w, r, name)
+	})
+
+	// Legacy task routes (v1 API)
+	s.mux.HandleFunc("/workspace/api/tasks", s.handleTasks)
+	s.mux.HandleFunc("/workspace/api/tasks/", func(w http.ResponseWriter, r *http.Request) {
+		rest := strings.TrimPrefix(r.URL.Path, "/workspace/api/tasks/")
+		if strings.HasSuffix(rest, "/send") {
+			idStr := strings.TrimSuffix(rest, "/send")
+			id, err := strconv.Atoi(idStr)
+			if err != nil {
+				http.Error(w, "invalid task id", http.StatusBadRequest)
+				return
+			}
+			s.handleTaskSend(w, r, id)
+			return
+		}
+		id, err := strconv.Atoi(rest)
+		if err != nil {
+			http.Error(w, "invalid task id", http.StatusBadRequest)
+			return
+		}
+		s.handleTask(w, r, id)
+	})
 
 	// Project/session routes — Go 1.22 method+pattern syntax
 	s.mux.HandleFunc("GET /workspace/api/projects", s.handleProjects)
@@ -106,66 +140,48 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+// handleWorkspace is the SPA catch-all for /workspace and /workspace/*.
+// API routes registered with method+path patterns take priority (Go 1.22 mux).
+// For static assets that exist in webFS, they are served directly via FileServer.
+// For any other path (including /workspace itself), index.html is served so the
+// client-side router can handle the URL.
+func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
+	// Strip the /workspace prefix to get the relative path within webFS.
+	// e.g. /workspace/assets/main-abc.js → assets/main-abc.js
+	//      /workspace                     → (empty) → index.html
+	//      /workspace/                    → (empty) → index.html
+	rel := strings.TrimPrefix(r.URL.Path, "/workspace")
+	rel = strings.TrimPrefix(rel, "/")
+
+	if rel != "" {
+		// Check whether the file exists in the embedded FS.
+		f, err := s.webFS.Open(rel)
+		if err == nil {
+			stat, statErr := f.Stat()
+			f.Close()
+			if statErr == nil && !stat.IsDir() {
+				// Real file found — serve it via FileServer.
+				// Strip /workspace prefix so FileServer sees the path relative to webFS root.
+				http.StripPrefix("/workspace/", http.FileServer(http.FS(s.webFS))).ServeHTTP(w, r)
+				return
+			}
+		}
+		// File not found or is a directory — fall through to SPA index.
+		log.Printf("SPA fallback: %s not found in webFS, serving index.html", rel)
+	}
+
+	// Serve index.html for SPA routing.
 	s.serveIndex(w)
 }
 
-func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
-	path := r.URL.Path
-
-	if path == "/workspace/" {
-		s.serveIndex(w)
-		return
-	}
-
-	if path == "/workspace/api/sessions" {
-		s.handleSessions(w, r)
-		return
-	}
-
-	if strings.HasPrefix(path, "/workspace/api/sessions/") {
-		name := strings.TrimPrefix(path, "/workspace/api/sessions/")
-		if name == "" {
-			http.Error(w, "session name required", http.StatusBadRequest)
-			return
-		}
-		s.handleSession(w, r, name)
-		return
-	}
-
-	if path == "/workspace/api/tasks" {
-		s.handleTasks(w, r)
-		return
-	}
-
-	if strings.HasPrefix(path, "/workspace/api/tasks/") {
-		rest := strings.TrimPrefix(path, "/workspace/api/tasks/")
-		// Check for /send suffix
-		if strings.HasSuffix(rest, "/send") {
-			idStr := strings.TrimSuffix(rest, "/send")
-			id, err := strconv.Atoi(idStr)
-			if err != nil {
-				http.Error(w, "invalid task id", http.StatusBadRequest)
-				return
-			}
-			s.handleTaskSend(w, r, id)
-			return
-		}
-		id, err := strconv.Atoi(rest)
-		if err != nil {
-			http.Error(w, "invalid task id", http.StatusBadRequest)
-			return
-		}
-		s.handleTask(w, r, id)
-		return
-	}
-
-	http.NotFound(w, r)
-}
-
 func (s *Server) serveIndex(w http.ResponseWriter) {
+	indexData, err := fs.ReadFile(s.webFS, "index.html")
+	if err != nil {
+		http.Error(w, "index.html not found", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html")
-	w.Write(s.indexHTML)
+	w.Write(indexData)
 }
 
 // handleProjectEvents handles GET /workspace/api/projects/{name}/events.

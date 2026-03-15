@@ -56,7 +56,7 @@ This milestone is complete only when all are true:
 - [x] **S01: Playwright E2E Test Suite** `risk:low` `depends:[]`
   > After this: `npm run e2e` runs 15+ Playwright tests against the vanilla JS app and reports all green — the safety net exists before any migration code is written
 
-- [ ] **S02: Vite Scaffold + Go Embed Change** `risk:high` `depends:[S01]`
+- [x] **S02: Vite Scaffold + Go Embed Change** `risk:high` `depends:[S01]`
   > After this: `make build` succeeds end-to-end (npm build → go build); navigating to `/workspace` serves a Preact placeholder; API routes still work; lint runs and fails on a deliberate warning; `web/index.html` is still present alongside the new scaffold
 
 - [ ] **S03: Core Layout Components** `risk:medium` `depends:[S02]`

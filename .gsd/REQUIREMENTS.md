@@ -199,8 +199,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M003/S02
 - Supporting slices: M003/S03, M003/S04, M003/S05
-- Validation: unmapped
-- Notes: Vite base path must be `/workspace` to match Go server mount point. Go embed changes from `//go:embed web/index.html` (single file) to `//go:embed all:web/dist` (directory). Static file serving in server.go changes from raw byte write to `http.FileServer`.
+- Validation: validated (M003/S02 — `make -C build build` exits 0 end-to-end; `npm run build` produces `web/dist/` with hashed assets at `/workspace/assets/`; `npm run build` fails on deliberate ESLint warning injection; CMake pipeline wired with `frontend-build` target)
+- Notes: Vite 7.3.1 used (not 8) — @preact/preset-vite@2.10.3 peer dep caps at Vite 7.x (D050). Vite base path is `/workspace/` matching Go server mount point. Go embed changed from `//go:embed web/index.html` to `//go:embed all:web/dist`.
 
 ### R023 — Lint Enforcement — Warnings Are Build Failures
 - Class: quality-attribute
@@ -210,8 +210,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M003/S02
 - Supporting slices: M003/S05
-- Validation: unmapped
-- Notes: Use `vite-plugin-checker` for TypeScript type checking on a separate process during build. ESLint configured with `@typescript-eslint` ruleset. `--max-warnings 0` flag in ESLint invocation.
+- Validation: validated (M003/S02 — ESLint gate active: `console.log` injection → `npm run lint` exits 1 with "ESLint found too many warnings (maximum: 0)"; clean code exits 0; `make -C build build` inherits failure from `frontend-build` target; TypeScript type error also fails build via vite-plugin-checker)
+- Notes: ESLint 10 flat config (`eslint.config.js`). `@typescript-eslint` ruleset + `no-console: warn` explicitly added (recommended ruleset omits it). `--max-warnings 0` in lint script. `vite-plugin-checker` for TypeScript type checking during build.
 
 ### R024 — Playwright E2E Test Suite (Critical Paths)
 - Class: quality-attribute
@@ -243,8 +243,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: inferred
 - Primary owning slice: M003/S02
 - Supporting slices: none
-- Validation: unmapped
-- Notes: `//go:embed all:web/dist`. Strip `web/dist` prefix from embed.FS before handing to `http.FileServer`. SPA fallback: handle catches `/workspace/*` after API routes, serves `index.html` for unmatched paths.
+- Validation: validated (M003/S02 — `//go:embed all:web/dist` + `fs.Sub` + `http.FileServer` implemented; SPA routing: `/workspace` → 200 HTML, `/workspace/` → 200 HTML, `/workspace/some/deep/path` → 200 HTML; API not intercepted: `/workspace/api/projects` → valid JSON; `go test ./...` and `go build .` both exit 0)
+- Notes: `//go:embed all:web/dist`. Strip `web/dist` prefix via `fs.Sub(content, "web/dist")` before handing to `http.FileServer`. SPA fallback: catches `/workspace/*` after API routes, serves `index.html` for unmatched paths. Legacy routes `/workspace/api/tasks` and `/workspace/api/sessions` re-registered via wrapper closures (D052).
 
 ## Deferred
 
@@ -315,11 +315,11 @@ This file is the explicit capability and coverage contract for the project.
 | R015 | primary-user-loop | active | M002/S04 | none | validated (M002/S04) |
 | R016 | primary-user-loop | active | M002/S04 | none | validated (M002/S04) |
 | R017 | primary-user-loop | active | M002/S05 | M002/S01, M002/S04 | validated (M002/S05) |
-| R022 | quality-attribute | active | M003/S02 | M003/S03, S04, S05 | unmapped |
-| R023 | quality-attribute | active | M003/S02 | M003/S05 | unmapped |
+| R022 | quality-attribute | active | M003/S02 | M003/S03, S04, S05 | validated (M003/S02) |
+| R023 | quality-attribute | active | M003/S02 | M003/S05 | validated (M003/S02) |
 | R024 | quality-attribute | active | M003/S01 | M003/S05 | validated (M003/S01) |
 | R025 | quality-attribute | active | M003/S03 | M003/S04 | unmapped |
-| R026 | quality-attribute | active | M003/S02 | none | unmapped |
+| R026 | quality-attribute | active | M003/S02 | none | validated (M003/S02) |
 | R018 | differentiator | deferred | none | none | unmapped |
 | R019 | differentiator | deferred | none | none | unmapped |
 | R020 | anti-feature | out-of-scope | none | none | n/a |
@@ -329,5 +329,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 22
 - Mapped to slices: 22
-- Validated: 18 (R001–R017, R024)
+- Validated: 21 (R001–R017, R022, R023, R024, R026)
 - Unmapped active requirements: 0

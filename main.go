@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"flag"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -16,7 +17,7 @@ import (
 	"workspace-manager/internal/sse"
 )
 
-//go:embed web/index.html
+//go:embed all:web/dist
 var content embed.FS
 
 func main() {
@@ -41,9 +42,9 @@ func main() {
 		log.Printf("db: MigrateFromJSON: %v", err)
 	}
 
-	indexHTML, err := content.ReadFile("web/index.html")
+	webFS, err := fs.Sub(content, "web/dist")
 	if err != nil {
-		log.Fatal("embedded index.html not found")
+		log.Fatal("fs.Sub web/dist:", err)
 	}
 
 	store, err := kanban.NewStore(*dataDir)
@@ -59,7 +60,7 @@ func main() {
 
 	mgr := manager.New()
 	broker := sse.NewBroker()
-	srv := server.New(mgr, indexHTML, store, database, projectsRoot, broker)
+	srv := server.New(mgr, webFS, store, database, projectsRoot, broker)
 	handler := auth.Middleware(database)(srv)
 
 	log.Printf("Listening on :%s", *port)
