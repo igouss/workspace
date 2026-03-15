@@ -232,8 +232,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M003/S03
 - Supporting slices: M003/S04
-- Validation: unmapped
-- Notes: Component tree: App → Sidebar (ProjectList, ProjectItem, SessionPanel) + Main (BoardHeader, KanbanBoard → KanbanColumn → TaskCard) + TaskModal + QuakeTerminal + GSDViewer. TypeScript interfaces for all API shapes in `web/src/types.ts`.
+- Validation: validated (M003/S03 — component tree built and functional: App → Sidebar → SessionPanel + BoardHeader + KanbanBoard → KanbanColumn → TaskCard; all components single-responsibility, none exceed ~200 lines; TypeScript interfaces for all API shapes in types.ts; Preact signals for global state; 8 E2E tests pass green against the Preact app)
+- Notes: Component tree: App → Sidebar (ProjectList, ProjectItem, SessionPanel) + Main (BoardHeader, KanbanBoard → KanbanColumn → TaskCard) + TaskModal + QuakeTerminal + GSDViewer. TypeScript interfaces for all API shapes in `web/src/types.ts`. TaskModal, QuakeTerminal, GSDViewer built in S04/S05.
 
 ### R026 — Go Embed Modernization
 - Class: quality-attribute
@@ -318,7 +318,7 @@ This file is the explicit capability and coverage contract for the project.
 | R022 | quality-attribute | active | M003/S02 | M003/S03, S04, S05 | validated (M003/S02) |
 | R023 | quality-attribute | active | M003/S02 | M003/S05 | validated (M003/S02) |
 | R024 | quality-attribute | active | M003/S01 | M003/S05 | validated (M003/S01) |
-| R025 | quality-attribute | active | M003/S03 | M003/S04 | unmapped |
+| R025 | quality-attribute | active | M003/S03 | M003/S04 | validated (M003/S03) |
 | R026 | quality-attribute | active | M003/S02 | none | validated (M003/S02) |
 | R018 | differentiator | deferred | none | none | unmapped |
 | R019 | differentiator | deferred | none | none | unmapped |
@@ -329,5 +329,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 22
 - Mapped to slices: 22
-- Validated: 21 (R001–R017, R022, R023, R024, R026)
+- Validated: 22 (R001–R017, R022, R023, R024, R025, R026)
 - Unmapped active requirements: 0

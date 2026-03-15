@@ -59,7 +59,7 @@ This milestone is complete only when all are true:
 - [x] **S02: Vite Scaffold + Go Embed Change** `risk:high` `depends:[S01]`
   > After this: `make build` succeeds end-to-end (npm build → go build); navigating to `/workspace` serves a Preact placeholder; API routes still work; lint runs and fails on a deliberate warning; `web/index.html` is still present alongside the new scaffold
 
-- [ ] **S03: Core Layout Components** `risk:medium` `depends:[S02]`
+- [x] **S03: Core Layout Components** `risk:medium` `depends:[S02]`
   > After this: the full app layout renders from Preact — sidebar project list, project switching, session panel, kanban columns with cards, board header; `npm run e2e` kanban-render and project-switch tests pass
 
 - [ ] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
