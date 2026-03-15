@@ -65,8 +65,8 @@ This milestone is complete only when all are true:
 - [x] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
   > After this: full interactivity works in Preact — task modal (all fields, save, delete), live SSE updates, drag-drop reorder and cross-column move, terminal toggle + maximize, archive toggle, subtask panel; all drag and modal E2E tests pass
 
-- [ ] **S05: GSD Viewer + Agent + E2E Green** `risk:low` `depends:[S04]`
-  > After this: GSD sidebar tab, file tree, structure panel, markdown viewer, and agent Run/Abort all work in Preact; full Playwright E2E suite passes against the Preact app; `npm run build` is clean with zero warnings; milestone is complete
+- [ ] **S05: E2E Green + Final Verification** `risk:low` `depends:[S04]`
+  > After this: full Playwright E2E suite passes against the Preact app; `npm run build` is clean with zero warnings and zero TypeScript errors; `make build` fails on deliberate warning injection; `go test ./...` passes with no regressions; milestone is complete. Note: GSD viewer, agent panel, and all feature components were completed in S04 — S05 is verification-only.
 
 ## Boundary Map
 
@@ -123,7 +123,8 @@ Produces:
 - `web/src/components/LabelManager.tsx` — label create form with color picker; label list with delete
 - `web/src/components/SubtaskPanel.tsx` — subtask list with links, parent picker (cycle guard: excludes self + direct children), Add Subtask (POST + PUT two-step, D035), scroll-to-parent with flash animation
 - `web/src/components/AgentPanel.tsx` — ▶ Run / ⟳ Running / Abort button, streaming log panel (agent_log SSE events), teal card border when running
-- `web/src/components/GSDViewer.tsx` — sidebar GSD panel: file tree (expand/collapse dirs), structure panel (✓/○ per slice), markdown viewer with `← Board` back button; path traversal handled by API
+- `web/src/components/GSDPanel.tsx` — sidebar GSD panel: file tree (expand/collapse dirs), structure panel (✓/○ per slice); sets `gsdSelectedFile` signal on file click (D059/D061)
+- `web/src/components/GSDViewer.tsx` — markdown content pane in `#main`; reads `gsdSelectedFile` signal, loads via `getGSDFile()`, renders via `renderMarkdown()`; `← Board` back button
 - `web/src/components/QuakeTerminal.tsx` — ttyd iframe; toggle button shows/hides; maximize overlay CSS position:fixed; tabIndex management
 - `web/src/hooks/useSSE.ts` — `useEffect` hook: opens `EventSource` for active project, dispatches events to state signals, closes on project change or unmount; 2s reconnect on error
 - `web/src/hooks/useDragDrop.ts` — native HTML5 drag events: `dragstart`, `dragover`, `drop` on TaskCard and KanbanColumn; within-column PATCH reorder (midpoint before_id/after_id); cross-column PUT status change; `e.stopPropagation()` in card.drop (D022); `data-task-id` on drag elements
@@ -132,16 +133,17 @@ Produces:
 Consumes from S03:
 - All types, api, state signals, TaskCard (drag source), KanbanColumn (drag target)
 
-### S05 — Final Integration
+### S05 — Final Verification
 
 Produces:
 - All Playwright E2E tests passing against the Preact app (was: passing against vanilla JS in S01)
 - Zero ESLint warnings, zero TypeScript errors in `npm run build`
 - `web/index.html` remains as the Vite entry point (10-line shell) — monolith content already gone since S02
 - Verified: `make build` fails on deliberate warning injection
+- Verified: `go test ./...` passes with no regressions
 
 Consumes from S01:
 - Playwright test suite (re-run against Preact app)
 
 Consumes from S04:
-- All components — GSD viewer, agent panel, modal, SSE hook, drag-drop hook
+- All components — GSDPanel, GSDViewer, AgentPanel, TaskModal, SSE hook, drag-drop hook, lib/markdown.ts
