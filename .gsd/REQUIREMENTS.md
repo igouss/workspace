@@ -114,9 +114,86 @@ This file is the explicit capability and coverage contract for the project.
 - Validation: validated (S05 — two-tab SSE fan-out confirmed via dual curl streams; task_created/task_deleted/label_created all delivered to both subscribers < 100ms; TestProjectEvents_SSE proves HTTP streaming path; frontend reconnect loop confirmed)
 - Notes: Server-Sent Events (SSE). One SSE stream per project. Broadcasts on any task/label mutation.
 
+### R011 — Task Archive
+- Class: primary-user-loop
+- Status: active
+- Description: Done tasks can be archived — they disappear from the default board view. A toggle in the board header reveals archived tasks. Archival status survives restart.
+- Why it matters: Keeps the done column clean without destroying history
+- Source: user
+- Primary owning slice: M002/S01
+- Supporting slices: M002/S03
+- Validation: validated (M002/S03 — archive button on done-status non-archived cards; archived tasks filter from default view; toggle reveals with archived-card CSS; TestProjectTasks_Archive + TestProjectTasks_ArchiveSSE pass; SQLite WAL persistence confirmed)
+- Notes: archived column: INTEGER NOT NULL DEFAULT 0. ?include_archived=true query param (case-sensitive). SSE task_updated fires on archive/unarchive.
+
+### R012 — Parent/Child Tasks
+- Class: primary-user-loop
+- Status: active
+- Description: Tasks have parent/child relationships. Parent cards show a child count badge. The card detail modal lists subtasks and shows a parent link. A subtask can be created from within the parent modal.
+- Why it matters: Hierarchy for breaking down work without losing board simplicity
+- Source: user
+- Primary owning slice: M002/S01
+- Supporting slices: M002/S03
+- Validation: validated (M002/S03 — child count badge visible on parent cards; subtask list in modal; Add Subtask POST+PUT two-step creates and links child; parent picker excludes self/direct children; scroll-to-parent flash animation; TestProjectTasks_ParentChild + TestBulkCountChildren pass)
+- Notes: parent_id: nullable INTEGER FK to tasks(id). No cascade on parent delete. Cycle guard for direct A→B→A only (not deep chains). POST /tasks still requires two-step to set parent_id (D035).
+
+### R013 — Quake Terminal Toggle
+- Class: primary-user-loop
+- Status: active
+- Description: The terminal slides up and down with the tilde (~) key. A mode indicator is always visible showing CMD or TERM. Double-ESC switches modes. In CMD mode, keyboard events stay in the browser; in TERM mode, input flows to the ttyd iframe.
+- Why it matters: Keyboard-driven terminal access without losing board context
+- Source: user
+- Primary owning slice: M002/S02
+- Supporting slices: none
+- Validation: validated (M002/S02 — ~ toggles terminal; #mode-badge always visible; double-ESC flips mode within 400ms window; focus-trap div pattern isolates iframe keyboard; state.termMode readable in console)
+- Notes: Focus-trap pattern (D027): tabIndex=0 div with pointer-events:none over iframe in CMD mode. double-ESC timer via Date.now() + state.lastEscTime (D028). Modal Escape resets lastEscTime to 0. Full iframe input test requires live ttyd session.
+
+### R014 — Terminal Maximize
+- Class: primary-user-loop
+- Status: active
+- Description: The terminal can be maximized to fill the full viewport via a CSS overlay. Double-ESC or a close button returns to normal layout.
+- Why it matters: Full-screen terminal without leaving the workspace UI
+- Source: user
+- Primary owning slice: M002/S02
+- Supporting slices: none
+- Validation: validated (M002/S02 — toggleMaximize() sets position:fixed;inset:0 z-index:950; below modal z-index:1000; double-ESC while maximized exits maximize first; state.termMaximized tracks state)
+- Notes: CSS overlay, not browser Fullscreen API. Pre-maximize expanded/collapsed state saved and restored on exit (D029).
+
+### R015 — GSD File Browser
+- Class: primary-user-loop
+- Status: active
+- Description: The workspace sidebar has a GSD panel. User can browse .gsd/ planning files for the active project, click any file, and read it rendered as markdown.
+- Why it matters: Planning documents visible alongside the board — closes the plan-track loop
+- Source: user
+- Primary owning slice: M002/S04
+- Supporting slices: none
+- Validation: validated (M002/S04 — GSD tab activates panel; expand/collapse file tree; clicking file renders via renderMarkdown(); ← Board restores kanban; TestProjectGSD_Files + TestProjectGSD_File + TestProjectGSD_FileTraversal pass; path traversal blocked 400)
+- Notes: GET /gsd/files returns recursive tree. Path validation: filepath.Clean + gsdRoot + os.PathSeparator prefix check (trailing separator load-bearing). Missing .gsd/ returns 200 with empty tree.
+
+### R016 — GSD Structure Panel
+- Class: primary-user-loop
+- Status: active
+- Description: The GSD panel shows the parsed milestone/slice/task hierarchy for the active project — milestone and slice names with done/pending indicators — linking to the full file viewer.
+- Why it matters: At-a-glance milestone progress without opening files
+- Source: user
+- Primary owning slice: M002/S04
+- Supporting slices: none
+- Validation: validated (M002/S04 — structure accordion shows ✓/○ per slice; milestone header click opens roadmap in markdown viewer; TestProjectGSD_Structure parses [x]/[ ] correctly)
+- Notes: GET /gsd/structure parses *-ROADMAP.md files in milestones/M*/ dirs. Only milestone headers are clickable; slice rows are display-only (known limitation — deferred). Regex pair: H1 title + [x]/[ ] slice entries.
+
+### R017 — GSD Agent Integration
+- Class: primary-user-loop
+- Status: active
+- Description: User can click Run Agent on a kanban task. The task card gains a running indicator. Agent output streams live into a log view in the card modal. On successful agent exit, the task auto-advances to the next status column.
+- Why it matters: Closes the plan-track-execute loop — agent runs are visible and tied to tasks
+- Source: user
+- Primary owning slice: M002/S05
+- Supporting slices: M002/S01, M002/S04
+- Validation: validated (M002/S05 — TestProjectTaskAgent_Start/Abort/AutoAdvance/AlreadyRunning all pass; browser UAT: ▶ Run → 202, ⟳ Running indicator, teal border, agent_log streaming in modal, Abort clears state, agent_end → PUT auto-advance to next status column; task_updated SSE fires post-advance)
+- Notes: Success via agent_end sentinel string (D037), not exit code. nextStatus: planning→in_progress→testing→done. 503 when gsd not in PATH. 409 on double-POST. Auto-advance PUT uses full D033 payload. gsd --mode rpc protocol unverified against real binary — agent_end sentinel is strings.Contains (robust to surrounding JSON).
+
 ## Deferred
 
-### R011 — Custom Kanban Columns
+### R018 — Custom Kanban Columns
 - Class: differentiator
 - Status: deferred
 - Description: Users can create, rename, or delete columns per project beyond the fixed four.
@@ -125,9 +202,9 @@ This file is the explicit capability and coverage contract for the project.
 - Primary owning slice: none
 - Supporting slices: none
 - Validation: unmapped
-- Notes: Fixed 4-column schema is simpler and sufficient for now. Add after M001 if requested.
+- Notes: Fixed 4-column schema is simpler and sufficient for now. Add after M002 if requested. Was R011 in M001 planning; renumbered to R018 in M002 roadmap.
 
-### R012 — Card Activity / Comments
+### R019 — Card Activity / Comments
 - Class: differentiator
 - Status: deferred
 - Description: Cards have an activity log showing who changed what and when. Comment thread on each card.
@@ -136,11 +213,11 @@ This file is the explicit capability and coverage contract for the project.
 - Primary owning slice: none
 - Supporting slices: none
 - Validation: unmapped
-- Notes: Requires more complex schema. Defer until kanban core is stable.
+- Notes: Requires more complex schema. Defer until kanban core is stable. Was R012 in M001 planning; renumbered to R019 in M002 roadmap.
 
 ## Out of Scope
 
-### R013 — Email / Push Notifications
+### R020 — Email / Push Notifications
 - Class: anti-feature
 - Status: out-of-scope
 - Description: No email or push notifications for card changes or due dates.
@@ -149,9 +226,9 @@ This file is the explicit capability and coverage contract for the project.
 - Primary owning slice: none
 - Supporting slices: none
 - Validation: n/a
-- Notes: If needed later, add as a separate service
+- Notes: If needed later, add as a separate service. Was R013 in M001 planning; renumbered to R020 in M002 roadmap.
 
-### R014 — File Attachments on Cards
+### R021 — File Attachments on Cards
 - Class: anti-feature
 - Status: out-of-scope
 - Description: No file uploads or attachments on cards.
@@ -160,7 +237,7 @@ This file is the explicit capability and coverage contract for the project.
 - Primary owning slice: none
 - Supporting slices: none
 - Validation: n/a
-- Notes: Out of scope permanently for this tool
+- Notes: Out of scope permanently for this tool. Was R014 in M001 planning; renumbered to R021 in M002 roadmap.
 
 ## Traceability
 
@@ -176,14 +253,21 @@ This file is the explicit capability and coverage contract for the project.
 | R008 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
 | R009 | quality-attribute | active | M001/S01 | none | validated (S01) |
 | R010 | core-capability | active | M001/S05 | M001/S04 | validated (S05 — broker fan-out confirmed; two-tab live updates < 100ms) |
-| R011 | differentiator | deferred | none | none | unmapped |
-| R012 | differentiator | deferred | none | none | unmapped |
-| R013 | anti-feature | out-of-scope | none | none | n/a |
-| R014 | anti-feature | out-of-scope | none | none | n/a |
+| R011 | primary-user-loop | active | M002/S01 | M002/S03 | validated (M002/S03 — archive toggle, TestProjectTasks_Archive pass) |
+| R012 | primary-user-loop | active | M002/S01 | M002/S03 | validated (M002/S03 — child count badge, subtask list, TestProjectTasks_ParentChild pass) |
+| R013 | primary-user-loop | active | M002/S02 | none | validated (M002/S02 — ~ toggle, CMD/TERM badge, double-ESC mode flip) |
+| R014 | primary-user-loop | active | M002/S02 | none | validated (M002/S02 — CSS overlay maximize, double-ESC exits maximize) |
+| R015 | primary-user-loop | active | M002/S04 | none | validated (M002/S04 — GSD tab, file tree, markdown viewer, TestProjectGSD_Files pass) |
+| R016 | primary-user-loop | active | M002/S04 | none | validated (M002/S04 — structure accordion ✓/○, TestProjectGSD_Structure pass) |
+| R017 | primary-user-loop | active | M002/S05 | M002/S01, M002/S04 | validated (M002/S05 — subprocess spawn, SSE streaming, auto-advance, all 4 agent tests pass) |
+| R018 | differentiator | deferred | none | none | unmapped |
+| R019 | differentiator | deferred | none | none | unmapped |
+| R020 | anti-feature | out-of-scope | none | none | n/a |
+| R021 | anti-feature | out-of-scope | none | none | n/a |
 
 ## Coverage Summary
 
-- Active requirements: 10
-- Mapped to slices: 10
-- Validated: 10 (R001–R010 — all proved through S01–S05 tests and browser flows)
+- Active requirements: 17
+- Mapped to slices: 17
+- Validated: 17 (R001–R017 — all proved through M001/S01–S05 and M002/S01–S05 tests and browser flows)
 - Unmapped active requirements: 0
