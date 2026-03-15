@@ -103,6 +103,25 @@ func (db *DB) GetTask(id, projectID int64) (Task, error) {
 	return t, nil
 }
 
+// UpdateTaskStatus changes only the status column. Used for drag-and-drop column moves.
+func (db *DB) UpdateTaskStatus(id, projectID int64, status string) error {
+	res, err := db.db.Exec(
+		`UPDATE tasks SET status = ?, updated_at = unixepoch() WHERE id = ? AND project_id = ?`,
+		status, id, projectID,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 // UpdateTask mutates task fields. Sets updated_at = unixepoch() explicitly.
 // Returns the updated row.
 //

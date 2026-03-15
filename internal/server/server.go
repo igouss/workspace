@@ -77,6 +77,7 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 	s.mux.HandleFunc("PUT /workspace/api/projects/{name}/tasks/{id}", s.handleProjectTask)
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/tasks/{id}", s.handleProjectTask)
 	s.mux.HandleFunc("PATCH /workspace/api/projects/{name}/tasks/{id}/position", s.handleProjectTaskPosition)
+	s.mux.HandleFunc("PATCH /workspace/api/projects/{name}/tasks/{id}/status", s.handleProjectTaskStatus)
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/tasks/{id}/send", s.handleProjectTaskSend)
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/labels", s.handleProjectLabels)
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/labels", s.handleProjectLabels)
@@ -857,6 +858,54 @@ func (s *Server) handleProjectTaskPosition(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		log.Printf("handleProjectTaskPosition: RepositionTask %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	s.broker.Publish(name, sse.Event{Type: "task_updated", Payload: map[string]any{"id": taskID, "project_id": proj.ID}})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleProjectTaskStatus handles PATCH /workspace/api/projects/{name}/tasks/{id}/status.
+// Accepts {"status": "..."} and updates only the status column — safe for drag-and-drop moves.
+func (s *Server) handleProjectTaskStatus(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	var req struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if req.Status == "" {
+		http.Error(w, "status required", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskStatus: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if err := s.db.UpdateTaskStatus(taskID, proj.ID, req.Status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "task not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskStatus: UpdateTaskStatus %d: %v", taskID, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
