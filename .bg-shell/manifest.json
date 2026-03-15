@@ -1,14 +1,1 @@
-[
-  {
-    "id": "a51d6976",
-    "label": "workspace-server",
-    "command": "cd /home/elendal/IdeaProjects/workspace && go run .",
-    "cwd": "/home/elendal/IdeaProjects/workspace",
-    "startedAt": 1773570477049,
-    "processType": "server",
-    "group": null,
-    "readyPattern": null,
-    "readyPort": 7690,
-    "pid": 3196510
-  }
-]
+[]
