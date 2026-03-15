@@ -42,7 +42,7 @@ This milestone is complete only when all are true:
 - `make build` fails on a deliberate lint warning injection (verified once, then reverted)
 - Go binary serves `web/dist/` correctly: assets resolve, SPA routing works, API routes unaffected
 - `go test ./...` passes with no regressions
-- `web/index.html` is deleted — the monolith is gone, not co-existing
+- `web/index.html` is the 10-line Vite entry point — the 2150-line monolith content is gone (replaced in S02, not a separate deletion step)
 
 ## Requirement Coverage
 
@@ -60,7 +60,7 @@ This milestone is complete only when all are true:
   > After this: `make build` succeeds end-to-end (npm build → go build); navigating to `/workspace` serves a Preact placeholder; API routes still work; lint runs and fails on a deliberate warning; `web/index.html` is still present alongside the new scaffold
 
 - [ ] **S03: Core Layout Components** `risk:medium` `depends:[S02]`
-  > After this: the full app layout renders from Preact — sidebar project list, project switching, session panel, kanban columns with cards, board header; vanilla JS `index.html` is deleted; `npm run e2e` kanban-render and project-switch tests pass
+  > After this: the full app layout renders from Preact — sidebar project list, project switching, session panel, kanban columns with cards, board header; `npm run e2e` kanban-render and project-switch tests pass
 
 - [ ] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
   > After this: full interactivity works in Preact — task modal (all fields, save, delete), live SSE updates, drag-drop reorder and cross-column move, terminal toggle + maximize, archive toggle, subtask panel; all drag and modal E2E tests pass
@@ -87,7 +87,7 @@ Produces:
 - `web/package.json` — `{ scripts: { build, dev, lint, e2e } }`
 - `web/vite.config.ts` — `base: '/workspace/'`, `outDir: 'dist'`, `vite-plugin-checker` for TypeScript
 - `web/tsconfig.json` — strict mode, `noImplicitAny: true`, `strictNullChecks: true`
-- `web/.eslintrc.cjs` — `@typescript-eslint` ruleset, `plugin:preact/recommended`
+- `web/eslint.config.js` — ESLint 10 flat config with `@typescript-eslint` ruleset + `no-console: warn`
 - `web/src/main.tsx` — Preact entry point (placeholder `<App />`)
 - `web/src/App.tsx` — placeholder component
 - `web/dist/` — built output (Vite-produced, committed to `.gitignore`)
@@ -137,7 +137,7 @@ Consumes from S03:
 Produces:
 - All Playwright E2E tests passing against the Preact app (was: passing against vanilla JS in S01)
 - Zero ESLint warnings, zero TypeScript errors in `npm run build`
-- `web/index.html` deleted — monolith gone
+- `web/index.html` remains as the Vite entry point (10-line shell) — monolith content already gone since S02
 - Verified: `make build` fails on deliberate warning injection
 
 Consumes from S01:
