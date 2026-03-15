@@ -1496,3 +1496,329 @@ func TestProjectGSD_Structure(t *testing.T) {
 		t.Errorf("S02: got id=%q done=%v, want id=S02 done=false", m.Slices[1].ID, m.Slices[1].Done)
 	}
 }
+
+// ── T01: GSD Agent contract tests ─────────────────────────────────────────────
+
+// newAgentTestServer creates a test HTTP server for agent tests.
+// Returns httptest.Server, the raw *server.Server (for AgentCmd override), *db.DB, and repoPath.
+func newAgentTestServer(t *testing.T) (*httptest.Server, *server.Server, *db.DB, string) {
+	t.Helper()
+
+	database, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+
+	projectsRoot := t.TempDir()
+	repoPath := filepath.Join(projectsRoot, "myproj")
+	if err := os.MkdirAll(filepath.Join(repoPath, ".git"), 0o755); err != nil {
+		t.Fatalf("mkdir myproj/.git: %v", err)
+	}
+	if _, err := database.FindOrCreateProject("myproj", repoPath); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	store, err := kanban.NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := manager.New()
+	broker := sse.NewBroker()
+	srv := server.New(mgr, []byte("<html>ok</html>"), store, database, projectsRoot, broker)
+	ts := httptest.NewServer(srv)
+	return ts, srv, database, repoPath
+}
+
+// writeFakeGSD writes a shell script to a temp dir and makes it executable.
+// Returns the absolute path to the script.
+func writeFakeGSD(t *testing.T, script string) string {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "fakegsd")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatalf("writeFakeGSD: WriteFile: %v", err)
+	}
+	return path
+}
+
+// successGSD is the standard fake gsd that emits agent_start, agent_end, then sleeps.
+// Uses `exec sleep` so the sh process is replaced — SIGKILL kills it directly,
+// closing the stdout pipe without leaving an orphaned child holding it open.
+const successGSD = "#!/bin/sh\necho '{\"type\":\"agent_start\"}'\necho '{\"type\":\"agent_end\",\"messages\":[]}'\nexec sleep 100\n"
+
+// sleepGSD never emits agent_end — used for abort and already-running tests.
+const sleepGSD = "#!/bin/sh\necho '{\"type\":\"agent_start\"}'\nexec sleep 100\n"
+
+// TestProjectTaskAgent_Start verifies POST /agent returns 202 and publishes agent_log SSE.
+func TestProjectTaskAgent_Start(t *testing.T) {
+	ts, srv, database, _ := newAgentTestServer(t)
+	defer ts.Close()
+
+	srv.AgentCmd = writeFakeGSD(t, successGSD)
+
+	proj, err := database.FindProjectByName("myproj")
+	if err != nil {
+		t.Fatalf("FindProjectByName: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "Start task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	logLine := make(chan string, 1)
+	go func() {
+		resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/events")
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data:") && strings.Contains(line, "agent_log") {
+				select {
+				case logLine <- line:
+				default:
+				}
+				return
+			}
+		}
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+
+	resp, err := http.Post(
+		ts.URL+"/workspace/api/projects/myproj/tasks/"+strconv.FormatInt(task.ID, 10)+"/agent",
+		"application/json", nil)
+	if err != nil {
+		t.Fatalf("POST agent: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST agent: got %d, want 202", resp.StatusCode)
+	}
+
+	select {
+	case line := <-logLine:
+		if !strings.Contains(line, "agent_log") {
+			t.Errorf("SSE line: got %q, want agent_log", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout: no agent_log SSE event within 2s")
+	}
+}
+
+// TestProjectTaskAgent_Abort verifies DELETE /agent returns 204 and agent_done success:false arrives.
+func TestProjectTaskAgent_Abort(t *testing.T) {
+	ts, srv, database, _ := newAgentTestServer(t)
+	defer ts.Close()
+
+	srv.AgentCmd = writeFakeGSD(t, sleepGSD)
+
+	proj, err := database.FindProjectByName("myproj")
+	if err != nil {
+		t.Fatalf("FindProjectByName: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "Abort task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	doneLine := make(chan string, 1)
+	go func() {
+		resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/events")
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data:") && strings.Contains(line, "agent_done") {
+				select {
+				case doneLine <- line:
+				default:
+				}
+				return
+			}
+		}
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+
+	taskURL := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent"
+
+	// Start agent.
+	postResp, err := http.Post(taskURL, "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST agent: %v", err)
+	}
+	postResp.Body.Close()
+	if postResp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST agent: got %d, want 202", postResp.StatusCode)
+	}
+
+	// Give the goroutine a moment to start and register in activeAgents.
+	time.Sleep(50 * time.Millisecond)
+
+	// Abort.
+	req, _ := http.NewRequest(http.MethodDelete, taskURL, nil)
+	delResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("DELETE agent: %v", err)
+	}
+	delResp.Body.Close()
+	if delResp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE agent: got %d, want 204", delResp.StatusCode)
+	}
+
+	select {
+	case line := <-doneLine:
+		if !strings.Contains(line, `"success":false`) {
+			t.Errorf("agent_done: expected success:false, got: %q", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout: no agent_done SSE event within 2s")
+	}
+}
+
+// TestProjectTaskAgent_AutoAdvance verifies that a planning task moves to in_progress after agent_end.
+func TestProjectTaskAgent_AutoAdvance(t *testing.T) {
+	ts, srv, database, _ := newAgentTestServer(t)
+	defer ts.Close()
+
+	srv.AgentCmd = writeFakeGSD(t, successGSD)
+
+	proj, err := database.FindProjectByName("myproj")
+	if err != nil {
+		t.Fatalf("FindProjectByName: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "Advance task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	doneLine := make(chan string, 1)
+	go func() {
+		resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/events")
+		if err != nil {
+			return
+		}
+		defer resp.Body.Close()
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.HasPrefix(line, "data:") && strings.Contains(line, "agent_done") {
+				select {
+				case doneLine <- line:
+				default:
+				}
+				return
+			}
+		}
+	}()
+
+	time.Sleep(50 * time.Millisecond)
+
+	postResp, err := http.Post(
+		ts.URL+"/workspace/api/projects/myproj/tasks/"+strconv.FormatInt(task.ID, 10)+"/agent",
+		"application/json", nil)
+	if err != nil {
+		t.Fatalf("POST agent: %v", err)
+	}
+	postResp.Body.Close()
+	if postResp.StatusCode != http.StatusAccepted {
+		t.Fatalf("POST agent: got %d, want 202", postResp.StatusCode)
+	}
+
+	select {
+	case line := <-doneLine:
+		if !strings.Contains(line, `"success":true`) {
+			t.Errorf("agent_done: expected success:true, got: %q", line)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timeout: no agent_done SSE event within 2s")
+	}
+
+	// GET tasks and verify status advanced to in_progress.
+	listResp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks")
+	if err != nil {
+		t.Fatalf("GET tasks: %v", err)
+	}
+	defer listResp.Body.Close()
+
+	var tasks []struct {
+		ID     int64  `json:"id"`
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(listResp.Body).Decode(&tasks); err != nil {
+		t.Fatalf("decode tasks: %v", err)
+	}
+
+	found := false
+	for _, tk := range tasks {
+		if tk.ID == task.ID {
+			found = true
+			if tk.Status != "in_progress" {
+				t.Errorf("task status: got %q, want in_progress", tk.Status)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("task id=%d not found in GET /tasks response", task.ID)
+	}
+}
+
+// TestProjectTaskAgent_AlreadyRunning verifies that a second POST returns 409.
+func TestProjectTaskAgent_AlreadyRunning(t *testing.T) {
+	ts, srv, database, _ := newAgentTestServer(t)
+	defer ts.Close()
+
+	srv.AgentCmd = writeFakeGSD(t, sleepGSD)
+
+	proj, err := database.FindProjectByName("myproj")
+	if err != nil {
+		t.Fatalf("FindProjectByName: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "Running task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	taskURL := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent"
+
+	// First POST — must succeed.
+	r1, err := http.Post(taskURL, "application/json", nil)
+	if err != nil {
+		t.Fatalf("first POST agent: %v", err)
+	}
+	r1.Body.Close()
+	if r1.StatusCode != http.StatusAccepted {
+		t.Fatalf("first POST agent: got %d, want 202", r1.StatusCode)
+	}
+
+	// Second POST — must be 409.
+	r2, err := http.Post(taskURL, "application/json", nil)
+	if err != nil {
+		t.Fatalf("second POST agent: %v", err)
+	}
+	defer r2.Body.Close()
+	if r2.StatusCode != http.StatusConflict {
+		t.Fatalf("second POST agent: got %d, want 409", r2.StatusCode)
+	}
+
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.NewDecoder(r2.Body).Decode(&body); err != nil {
+		t.Fatalf("decode 409 body: %v", err)
+	}
+	if body.Error != "agent already running" {
+		t.Errorf("409 error: got %q, want agent already running", body.Error)
+	}
+
+	// Clean up — abort the running agent.
+	req, _ := http.NewRequest(http.MethodDelete, taskURL, nil)
+	http.DefaultClient.Do(req) //nolint:errcheck
+}

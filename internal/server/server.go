@@ -1,17 +1,23 @@
 package server
 
 import (
+	"bufio"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"workspace-manager/internal/auth"
 	"workspace-manager/internal/db"
@@ -37,6 +43,8 @@ type Server struct {
 	db           *db.DB
 	projectsRoot string
 	broker       *sse.Broker
+	activeAgents sync.Map // key: int64 taskID, value: context.CancelFunc
+	AgentCmd     string   // default "gsd"; settable in tests
 }
 
 func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
@@ -48,6 +56,7 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 		db:           database,
 		projectsRoot: projectsRoot,
 		broker:       broker,
+		AgentCmd:     "gsd",
 	}
 	s.mux.HandleFunc("/workspace", s.handleIndex)
 	s.mux.HandleFunc("/workspace/", s.handleWorkspace)
@@ -72,6 +81,10 @@ func New(mgr *manager.Manager, indexHTML []byte, store *kanban.Store, database *
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/labels", s.handleProjectLabels)
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/labels", s.handleProjectLabels)
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/labels/{id}", s.handleProjectLabel)
+
+	// GSD agent routes
+	s.mux.HandleFunc("POST /workspace/api/projects/{name}/tasks/{id}/agent", s.handleProjectTaskAgent)
+	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/tasks/{id}/agent", s.handleProjectTaskAgent)
 
 	// GSD doc viewer routes
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/gsd/files", s.handleGSDFiles)
@@ -1247,4 +1260,211 @@ func (s *Server) handleGSDStructure(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"milestones": milestones})
+}
+
+// ── GSD Agent handlers ────────────────────────────────────────────────────────
+
+// nextStatus returns the next kanban column after s.
+// Returns s unchanged if already "done" or unknown.
+func nextStatus(s string) string {
+	switch s {
+	case "planning":
+		return "in_progress"
+	case "in_progress":
+		return "testing"
+	case "testing":
+		return "done"
+	default:
+		return s // already done or unknown — no advance
+	}
+}
+
+// handleProjectTaskAgent dispatches POST and DELETE on the agent sub-resource.
+func (s *Server) handleProjectTaskAgent(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodPost:
+		s.handleProjectTaskAgentPost(w, r)
+	case http.MethodDelete:
+		s.handleProjectTaskAgentDelete(w, r)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// handleProjectTaskAgentPost handles POST /workspace/api/projects/{name}/tasks/{id}/agent.
+// Spawns gsd in the project directory, streams stdout as agent_log SSE events,
+// and auto-advances the task status on agent_end.
+func (s *Server) handleProjectTaskAgentPost(w http.ResponseWriter, r *http.Request) {
+	projectName := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	gsdPath, err := exec.LookPath(s.AgentCmd)
+	if err != nil {
+		log.Printf("handleProjectTaskAgent POST: LookPath %s: %v", s.AgentCmd, err)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": "gsd not in PATH"})
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(projectName)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskAgent POST: FindProjectByName %s: %v", projectName, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	task, err := s.db.GetTask(taskID, proj.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "task not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskAgent POST: GetTask %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	// 409 if agent already running for this task.
+	if _, ok := s.activeAgents.Load(taskID); ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": "agent already running"})
+		return
+	}
+
+	// Use Background context so the agent isn't tied to the HTTP request lifetime.
+	ctx, cancel := context.WithCancel(context.Background())
+
+	cmd := exec.CommandContext(ctx, gsdPath, "--mode", "rpc", "--no-session")
+	cmd.Dir = proj.Path
+	cmd.Env = append(os.Environ())
+	cmd.WaitDelay = 10 * time.Second // safety net: force-close pipes if process outlives kill
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		log.Printf("handleProjectTaskAgent POST: StdinPipe: %v", err)
+		http.Error(w, "failed to create stdin pipe", http.StatusInternalServerError)
+		return
+	}
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		log.Printf("handleProjectTaskAgent POST: StdoutPipe: %v", err)
+		http.Error(w, "failed to create stdout pipe", http.StatusInternalServerError)
+		return
+	}
+
+	// Store cancel BEFORE Start to prevent abort-start race.
+	s.activeAgents.Store(taskID, cancel)
+
+	if err := cmd.Start(); err != nil {
+		s.activeAgents.Delete(taskID)
+		cancel()
+		log.Printf("handleProjectTaskAgent POST: cmd.Start: %v", err)
+		http.Error(w, "failed to start agent", http.StatusInternalServerError)
+		return
+	}
+
+	// Write prompt to stdin and close so the agent sees EOF.
+	prompt := task.Title
+	if task.Description != "" {
+		prompt += "\n" + task.Description
+	}
+	json.NewEncoder(stdin).Encode(map[string]string{"type": "prompt", "message": prompt}) //nolint:errcheck
+	stdin.Close()                                                                          //nolint:errcheck
+
+	go s.runAgentGoroutine(projectName, proj.ID, taskID, cmd, stdout, cancel)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	json.NewEncoder(w).Encode(map[string]any{"task_id": taskID}) //nolint:errcheck
+}
+
+// handleProjectTaskAgentDelete handles DELETE /workspace/api/projects/{name}/tasks/{id}/agent.
+// Idempotent — returns 204 whether or not an agent is running.
+func (s *Server) handleProjectTaskAgentDelete(w http.ResponseWriter, r *http.Request) {
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	if v, ok := s.activeAgents.Load(taskID); ok {
+		v.(context.CancelFunc)()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// runAgentGoroutine reads agent stdout, publishes agent_log SSE events for each line,
+// watches for the agent_end sentinel, then publishes agent_done and auto-advances
+// the task status on success.
+func (s *Server) runAgentGoroutine(projectName string, projectID int64, taskID int64, cmd *exec.Cmd, stdout io.ReadCloser, cancel context.CancelFunc) {
+	defer s.activeAgents.Delete(taskID)
+	defer cancel()
+	defer cmd.Wait() //nolint:errcheck
+
+	scanner := bufio.NewScanner(stdout)
+	sawAgentEnd := false
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		s.broker.Publish(projectName, sse.Event{
+			Type: "agent_log",
+			Payload: map[string]any{
+				"task_id": taskID,
+				"line":    line,
+			},
+		})
+		if strings.Contains(line, `"agent_end"`) {
+			sawAgentEnd = true
+			cancel() // send SIGKILL via CommandContext
+			break
+		}
+	}
+
+	s.broker.Publish(projectName, sse.Event{
+		Type: "agent_done",
+		Payload: map[string]any{
+			"task_id": taskID,
+			"success": sawAgentEnd,
+		},
+	})
+
+	if !sawAgentEnd {
+		return
+	}
+
+	// Auto-advance: GET then PUT with next status.
+	task, err := s.db.GetTask(taskID, projectID)
+	if err != nil {
+		log.Printf("runAgentGoroutine: GetTask %d: %v", taskID, err)
+		return
+	}
+	ns := nextStatus(task.Status)
+	if ns == task.Status {
+		return // already done or unknown — skip PUT
+	}
+	updated, err := s.db.UpdateTask(taskID, projectID, task.Title, task.Description, ns,
+		task.AssigneeID, task.DueDate, task.Archived, task.ParentID)
+	if err != nil {
+		log.Printf("runAgentGoroutine: UpdateTask %d: %v", taskID, err)
+		return
+	}
+	s.broker.Publish(projectName, sse.Event{
+		Type:    "task_updated",
+		Payload: map[string]any{"id": updated.ID, "status": updated.Status},
+	})
 }
