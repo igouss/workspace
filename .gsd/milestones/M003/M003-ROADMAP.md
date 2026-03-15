@@ -30,7 +30,7 @@
 - Contract verification: `go test ./...` passes throughout; `npm run build` exit code on clean and dirty (deliberate warning) codebases
 - Integration verification: Playwright E2E suite against running Go server; SPA routing manual check (page refresh, direct URL)
 - Operational verification: `make deploy` runs frontend build → Go build → server restart; deployed app serves Preact correctly
-- UAT / human verification: visual parity spot-check after S05; quake terminal keyboard behavior (focus-trap, double-ESC) requires real browser interaction
+- UAT / human verification: visual parity spot-check after S05; terminal maximize behavior requires real browser interaction
 
 ## Milestone Definition of Done
 
@@ -53,7 +53,7 @@ This milestone is complete only when all are true:
 
 ## Slices
 
-- [ ] **S01: Playwright E2E Test Suite** `risk:low` `depends:[]`
+- [x] **S01: Playwright E2E Test Suite** `risk:low` `depends:[]`
   > After this: `npm run e2e` runs 15+ Playwright tests against the vanilla JS app and reports all green — the safety net exists before any migration code is written
 
 - [ ] **S02: Vite Scaffold + Go Embed Change** `risk:high` `depends:[S01]`
@@ -63,7 +63,7 @@ This milestone is complete only when all are true:
   > After this: the full app layout renders from Preact — sidebar project list, project switching, session panel, kanban columns with cards, board header; vanilla JS `index.html` is deleted; `npm run e2e` kanban-render and project-switch tests pass
 
 - [ ] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
-  > After this: full interactivity works in Preact — task modal (all fields, save, delete), live SSE updates, drag-drop reorder and cross-column move, quake terminal (~ toggle, CMD/TERM badge, double-ESC, maximize, focus-trap), archive toggle, subtask panel; all drag and modal E2E tests pass
+  > After this: full interactivity works in Preact — task modal (all fields, save, delete), live SSE updates, drag-drop reorder and cross-column move, terminal toggle + maximize, archive toggle, subtask panel; all drag and modal E2E tests pass
 
 - [ ] **S05: GSD Viewer + Agent + E2E Green** `risk:low` `depends:[S04]`
   > After this: GSD sidebar tab, file tree, structure panel, markdown viewer, and agent Run/Abort all work in Preact; full Playwright E2E suite passes against the Preact app; `npm run build` is clean with zero warnings; milestone is complete
@@ -124,7 +124,7 @@ Produces:
 - `web/src/components/SubtaskPanel.tsx` — subtask list with links, parent picker (cycle guard: excludes self + direct children), Add Subtask (POST + PUT two-step, D035), scroll-to-parent with flash animation
 - `web/src/components/AgentPanel.tsx` — ▶ Run / ⟳ Running / Abort button, streaming log panel (agent_log SSE events), teal card border when running
 - `web/src/components/GSDViewer.tsx` — sidebar GSD panel: file tree (expand/collapse dirs), structure panel (✓/○ per slice), markdown viewer with `← Board` back button; path traversal handled by API
-- `web/src/components/QuakeTerminal.tsx` — ttyd iframe + focus-trap div (D027); ~ key toggles show/hide; CMD/TERM mode badge; double-ESC mode flip (D028); maximize overlay CSS position:fixed (D029); tabIndex management
+- `web/src/components/QuakeTerminal.tsx` — ttyd iframe; toggle button shows/hides; maximize overlay CSS position:fixed; tabIndex management
 - `web/src/hooks/useSSE.ts` — `useEffect` hook: opens `EventSource` for active project, dispatches events to state signals, closes on project change or unmount; 2s reconnect on error
 - `web/src/hooks/useDragDrop.ts` — native HTML5 drag events: `dragstart`, `dragover`, `drop` on TaskCard and KanbanColumn; within-column PATCH reorder (midpoint before_id/after_id); cross-column PUT status change; `e.stopPropagation()` in card.drop (D022); `data-task-id` on drag elements
 - `web/src/lib/markdown.ts` — XSS-safe micro-renderer: headers, bold, italic, lists, code blocks, inline code (ported from vanilla JS)

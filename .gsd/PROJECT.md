@@ -31,7 +31,7 @@ Working features:
 - **GSD Doc Viewer** — GET /gsd/files, /gsd/file, /gsd/structure; sidebar Board/GSD tab; expand/collapse file tree; ✓/○ structure accordion; inline markdown viewer; ← Board restores kanban; path traversal blocked
 - **GSD Agent Integration** — POST /tasks/{id}/agent spawns gsd subprocess in project dir; stdout streams as agent_log SSE events into modal log panel; agent_end sentinel triggers PUT auto-advance to next status column; DELETE /tasks/{id}/agent sends SIGTERM (idempotent); ▶ Run button on all task cards with ⟳ Running indicator and teal border; Abort button in modal; 409 on double-run; 503 when gsd not in PATH
 
-M003 in planning: migrating frontend from vanilla JS monolith to Vite + TypeScript + Preact, with Playwright E2E tests and lint enforcement baked into the build pipeline.
+M003 in progress: migrating frontend from vanilla JS monolith to Vite + TypeScript + Preact, with Playwright E2E tests and lint enforcement baked into the build pipeline. S01 complete — 16-test Playwright suite passes green against vanilla JS app, safety net in place. S02 next.
 
 ## Architecture / Key Patterns
 

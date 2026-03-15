@@ -1,0 +1,10 @@
+{
+  "name": "workspace-manager-web",
+  "private": true,
+  "scripts": {
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2"
+  }
+}

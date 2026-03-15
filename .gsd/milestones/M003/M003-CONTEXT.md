@@ -49,8 +49,8 @@ To call this milestone complete, we must prove:
 - **Vite base path** — app is served at `/workspace`, not `/`. Vite `base: '/workspace/'` must be set or all asset references break. This is the most likely failure mode in S02
 - **SSE in Preact** — `EventSource` setup must happen in a `useEffect` (or signal `effect`) and clean up on project change. Missed cleanup = stale listeners accumulating, causing ghost updates
 - **Drag-drop behavioral parity** — the vanilla JS drag implementation is complex (D022, D023). Porting to Preact must preserve exact behavior: `e.stopPropagation()` in card.drop, empty-column drop handling, before_id/after_id midpoint logic
-- **focus-trap keyboard isolation** — the quake terminal's focus-trap div pattern (D027) works via DOM manipulation. In Preact this needs to live in a component that controls the div's `display` and `tabIndex` reactively
-- **double-ESC timer** — `state.lastEscTime` (D028) and `state.termMaximized` (D029) are global mutable state in vanilla JS. In Preact signals these translate cleanly, but the timer logic must be ported exactly
+- **focus-trap keyboard isolation** — removed from scope (see D046); the CMD/TERM mode pattern was never implemented
+- **double-ESC timer** — removed from scope (see D046); terminal mode switching was never implemented
 
 ## Existing Codebase / Prior Art
 

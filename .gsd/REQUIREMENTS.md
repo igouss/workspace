@@ -136,27 +136,27 @@ This file is the explicit capability and coverage contract for the project.
 - Validation: validated (M002/S03 — child count badge visible on parent cards; subtask list in modal; Add Subtask POST+PUT two-step creates and links child; parent picker excludes self/direct children; scroll-to-parent flash animation; TestProjectTasks_ParentChild + TestBulkCountChildren pass)
 - Notes: parent_id: nullable INTEGER FK to tasks(id). No cascade on parent delete. Cycle guard for direct A→B→A only (not deep chains). POST /tasks still requires two-step to set parent_id (D035).
 
-### R013 — Quake Terminal Toggle
+### R013 — Terminal Toggle
 - Class: primary-user-loop
 - Status: active
-- Description: The terminal slides up and down with the tilde (~) key. A mode indicator is always visible showing CMD or TERM. Double-ESC switches modes. In CMD mode, keyboard events stay in the browser; in TERM mode, input flows to the ttyd iframe.
-- Why it matters: Keyboard-driven terminal access without losing board context
+- Description: The terminal panel slides up and down via a toggle button (▼/▲). The terminal is always accessible at the bottom of the workspace without leaving the board context.
+- Why it matters: Quick terminal access without losing board context
 - Source: user
 - Primary owning slice: M002/S02
 - Supporting slices: none
-- Validation: validated (M002/S02 — ~ toggles terminal; #mode-badge always visible; double-ESC flips mode within 400ms window; focus-trap div pattern isolates iframe keyboard; state.termMode readable in console)
-- Notes: Focus-trap pattern (D027): tabIndex=0 div with pointer-events:none over iframe in CMD mode. double-ESC timer via Date.now() + state.lastEscTime (D028). Modal Escape resets lastEscTime to 0. Full iframe input test requires live ttyd session.
+- Validation: validated (M002/S02 — #terminal-toggle button collapses/expands #terminal-area via collapsed/expanded CSS classes; state.termMaximized tracks maximize state)
+- Notes: Toggle is button-driven only. Tilde-key toggle and CMD/TERM mode switching were removed from scope (never implemented; see D027–D029 superseded).
 
 ### R014 — Terminal Maximize
 - Class: primary-user-loop
 - Status: active
-- Description: The terminal can be maximized to fill the full viewport via a CSS overlay. Double-ESC or a close button returns to normal layout.
+- Description: The terminal can be maximized to fill the full viewport via a CSS overlay. The maximize button returns to normal layout.
 - Why it matters: Full-screen terminal without leaving the workspace UI
 - Source: user
 - Primary owning slice: M002/S02
 - Supporting slices: none
-- Validation: validated (M002/S02 — toggleMaximize() sets position:fixed;inset:0 z-index:950; below modal z-index:1000; double-ESC while maximized exits maximize first; state.termMaximized tracks state)
-- Notes: CSS overlay, not browser Fullscreen API. Pre-maximize expanded/collapsed state saved and restored on exit (D029).
+- Validation: validated (M002/S02 — toggleMaximize() sets position:fixed;inset:0 z-index:950; below modal z-index:1000; state.termMaximized tracks state; pre-maximize expanded/collapsed state saved and restored on exit)
+- Notes: CSS overlay, not browser Fullscreen API. Double-ESC maximize exit was removed from scope (never implemented; see D029 superseded).
 
 ### R015 — GSD File Browser
 - Class: primary-user-loop
@@ -221,7 +221,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M003/S01
 - Supporting slices: M003/S05
-- Validation: unmapped
+- Validation: validated (M003/S01 — `npm run e2e` exits 0, 16/16 Playwright tests pass against vanilla JS app at :7690; covers all critical paths; safety net exists before migration begins)
 - Notes: Tests run against the server at `:7690`. Playwright config uses `webServer` to optionally start the server if not already running. Must pass green against vanilla JS (S01) and green again against Preact (S05).
 
 ### R025 — Preact Component Architecture
@@ -317,7 +317,7 @@ This file is the explicit capability and coverage contract for the project.
 | R017 | primary-user-loop | active | M002/S05 | M002/S01, M002/S04 | validated (M002/S05) |
 | R022 | quality-attribute | active | M003/S02 | M003/S03, S04, S05 | unmapped |
 | R023 | quality-attribute | active | M003/S02 | M003/S05 | unmapped |
-| R024 | quality-attribute | active | M003/S01 | M003/S05 | unmapped |
+| R024 | quality-attribute | active | M003/S01 | M003/S05 | validated (M003/S01) |
 | R025 | quality-attribute | active | M003/S03 | M003/S04 | unmapped |
 | R026 | quality-attribute | active | M003/S02 | none | unmapped |
 | R018 | differentiator | deferred | none | none | unmapped |
@@ -329,5 +329,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 22
 - Mapped to slices: 22
-- Validated: 17 (R001–R017)
+- Validated: 18 (R001–R017, R024)
 - Unmapped active requirements: 0
