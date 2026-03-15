@@ -65,7 +65,7 @@ This milestone is complete only when all are true:
 - [x] **S04: Modals, SSE, Drag-Drop, Terminal** `risk:high` `depends:[S03]`
   > After this: full interactivity works in Preact — task modal (all fields, save, delete), live SSE updates, drag-drop reorder and cross-column move, terminal toggle + maximize, archive toggle, subtask panel; all drag and modal E2E tests pass
 
-- [ ] **S05: E2E Green + Final Verification** `risk:low` `depends:[S04]`
+- [x] **S05: E2E Green + Final Verification** `risk:low` `depends:[S04]`
   > After this: full Playwright E2E suite passes against the Preact app; `npm run build` is clean with zero warnings and zero TypeScript errors; `make build` fails on deliberate warning injection; `go test ./...` passes with no regressions; milestone is complete. Note: GSD viewer, agent panel, and all feature components were completed in S04 — S05 is verification-only.
 
 ## Boundary Map
