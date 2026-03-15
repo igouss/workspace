@@ -1,0 +1,91 @@
+/* Label chip — shared between LabelManager (interactive toggle) and TaskCard (display) */
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 2px solid transparent;
+  opacity: 0.55;
+  transition: opacity 0.12s, border-color 0.12s, transform 0.08s;
+  position: relative;
+}
+.label-chip:hover { opacity: 0.8; transform: translateY(-1px); }
+.label-chip--selected { opacity: 1; border-color: rgba(255,255,255,0.35); }
+.label-chip-check { font-size: 10px; }
+
+/* Labels section within ticket dialog */
+#ticket-labels {
+  border-top: 1px solid #2a2a2a;
+  padding-top: 16px;
+}
+/* #label-chips kept for E2E */
+#label-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+  min-height: 28px;
+}
+.ticket-empty-hint {
+  font-size: 12px;
+  color: #444;
+  line-height: 28px;
+}
+
+/* New label form */
+#new-label-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* #new-label-name kept for E2E */
+#new-label-name {
+  flex: 1;
+  min-width: 100px;
+  padding: 6px 10px;
+  background: #191919;
+  border: 1px solid #3a3a3a;
+  border-radius: 5px;
+  color: #d0d0d0;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.12s;
+}
+#new-label-name:focus { border-color: #5a9; }
+/* Color swatch — styled div wrapping the native input */
+#label-color-swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+  border: 1px solid #444;
+  cursor: pointer;
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+#label-color-input {
+  position: absolute;
+  inset: -4px;
+  opacity: 0;
+  cursor: pointer;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+}
+#new-label-form button {
+  padding: 6px 14px;
+  background: #1e3a2a;
+  border: 1px solid #2d5a3a;
+  border-radius: 5px;
+  color: #5a9;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+#new-label-form button:hover { background: #2d5a3a; }
+#label-error { font-size: 12px; color: #e55; margin-top: 4px; display: block; }

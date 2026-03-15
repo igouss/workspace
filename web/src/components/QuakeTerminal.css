@@ -1,0 +1,23 @@
+#terminal-area { display: flex; flex-direction: column; border-top: 1px solid #333; flex: 0 0 auto; transition: flex 0.2s ease; }
+#terminal-area.expanded { flex: 1 1 40%; min-height: 200px; }
+#terminal-area.collapsed #terminal-wrap { display: none; }
+#terminal-bar {
+  display: flex;
+  align-items: center;
+  padding: 6px 12px 6px 292px;
+  background: #222;
+  cursor: pointer;
+  user-select: none;
+  flex-shrink: 0;
+}
+#terminal-bar span { flex: 1; font-size: 13px; font-weight: 600; }
+#terminal-bar .toggle-btn { background: none; border: none; color: #aaa; font-size: 15px; cursor: pointer; }
+#terminal-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; padding-left: 280px; }
+#terminal-area.maximized {
+  position: fixed; inset: 0; z-index: 950;
+  flex: none !important; height: 100vh !important;
+  border-top: none;
+}
+#terminal-area.maximized #terminal-bar { border-radius: 0; }
+#terminal-empty-state { flex: 1; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
+#terminal { flex: 1; width: 100%; border: none; background: #1a1a1a; }

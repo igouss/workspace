@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { activeProject, agentRunning, agentLogLines } from '../state';
 import { startAgent, abortAgent } from '../api';
 import type { Task } from '../types';
+import './AgentPanel.css';
 
 interface Props {
   task: Task;

@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import type { Task } from '../types';
 import { createTask, updateTask } from '../api';
 import { tasks, modalTask, activeProject, loadTasks } from '../state';
+import './SubtaskPanel.css';
 
 interface Props {
   task: Task;
@@ -39,6 +40,7 @@ export function SubtaskPanel({ task, parentId, onParentChange }: Props) {
 
   return (
     <div class="subtask-panel">
+      <div class="ticket-section-label">Subtasks</div>
       <div id="modal-subtasks-list">
         {subtasks.length === 0 ? (
           <span style={{ color: '#666', fontSize: '11px' }}>No subtasks</span>
@@ -55,24 +57,22 @@ export function SubtaskPanel({ task, parentId, onParentChange }: Props) {
           ))
         )}
       </div>
-      <div>
-        <label>
-          Parent:
-          <select
-            id="modal-parent"
-            data-original={task.parent_id != null ? String(task.parent_id) : ''}
-            value={parentId}
-            onChange={(e) => onParentChange((e.target as HTMLSelectElement).value)}
-          >
-            <option value="">— No parent —</option>
-            {parentOptions.map(t => (
-              <option key={t.id} value={String(t.id)}>
-                {t.title || '(untitled)'}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <label class="ticket-field-label">
+        Parent
+        <select
+          id="modal-parent"
+          data-original={task.parent_id != null ? String(task.parent_id) : ''}
+          value={parentId}
+          onChange={(e) => onParentChange((e.target as HTMLSelectElement).value)}
+        >
+          <option value="">— No parent —</option>
+          {parentOptions.map(t => (
+            <option key={t.id} value={String(t.id)}>
+              {t.title || '(untitled)'}
+            </option>
+          ))}
+        </select>
+      </label>
       <button
         id="add-subtask-btn"
         type="button"

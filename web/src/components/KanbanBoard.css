@@ -1,0 +1,17 @@
+#kanban-area { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#kanban-board {
+  flex: 1;
+  display: flex;
+  gap: 12px;
+  padding: 12px 12px 12px 292px;
+  overflow-x: auto;
+  min-height: 0;
+}
+#empty-board-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #666;
+  font-size: 15px;
+}

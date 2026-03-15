@@ -1,0 +1,44 @@
+.subtask-panel {
+  border-top: 1px solid #2a2a2a;
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#modal-subtasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.subtask-panel .ticket-field-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.subtask-panel select {
+  flex: 1;
+  background: #191919;
+  border: 1px solid #3a3a3a;
+  border-radius: 5px;
+  color: #d0d0d0;
+  font-size: 13px;
+  padding: 6px 10px;
+  outline: none;
+  transition: border-color 0.12s;
+}
+.subtask-panel select:focus { border-color: #5a9; }
+#add-subtask-btn {
+  padding: 5px 12px;
+  background: #1e3a2a;
+  border: 1px solid #2d5a3a;
+  border-radius: 5px;
+  color: #5a9;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  align-self: flex-start;
+  transition: background 0.12s;
+}
+#add-subtask-btn:hover { background: #2d5a3a; }
+.subtask-link { display:block; width:100%; text-align:left; background:none; border:none; color:#ccc; cursor:pointer; padding:3px 6px; border-radius:3px; font-size:12px; }
+.subtask-link:hover { background:#2a2a3a; }

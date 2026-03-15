@@ -1,0 +1,69 @@
+#gsd-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+#gsd-structure {
+  max-height: 200px;
+  overflow-y: auto;
+  border-bottom: 1px solid #333;
+  padding: 6px 0;
+  flex-shrink: 0;
+}
+#gsd-tree {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+  min-height: 0;
+}
+.gsd-struct-milestone {
+  padding: 6px 12px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: #888;
+  cursor: pointer;
+}
+.gsd-struct-milestone:hover { color: #aaa; }
+.gsd-struct-slice {
+  padding: 3px 12px 3px 20px;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #bbb;
+}
+.gsd-struct-slice:hover { background: #2d2d2d; }
+.gsd-struct-done { color: #5a9; }
+.gsd-struct-pending { color: #666; }
+.gsd-tree-dir {
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: #aaa;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+}
+.gsd-tree-dir:hover { background: #2d2d2d; }
+.gsd-tree-file {
+  padding: 3px 8px;
+  font-size: 12px;
+  cursor: pointer;
+  color: #ccc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.gsd-tree-file:hover { background: #2d2d2d; color: #e0e0e0; }
+.gsd-tree-file.active {
+  background: #1e3a2a;
+  color: #5a9;
+  font-weight: 600;
+}

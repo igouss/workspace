@@ -2,15 +2,13 @@ import { useState, useEffect } from 'preact/hooks';
 import { showGSD, gsdSelectedFile, activeProject } from '../state';
 import { getGSDFile } from '../api';
 import { renderMarkdown } from '../lib/markdown';
+import { JsonlViewer } from './JsonlViewer';
+import './GSDViewer.css';
 
 /**
- * GSDViewer: markdown content pane rendered in #main alongside KanbanBoard.
- * Shown when showGSD.value === true; hidden otherwise.
- * Reads gsdSelectedFile signal (set by GSDPanel in Sidebar).
- *
- * Observability:
- *   document.getElementById('gsd-viewer').style.display → 'flex'/'none'
- *   gsdSelectedFile.value → currently selected file path
+ * GSDViewer: full-area markdown content pane, shown when GSD tab is active.
+ * Layout: sidebar (280px fixed) + content area fills the rest of #main.
+ * The sidebar handles file selection; this component renders the selected file.
  */
 export function GSDViewer() {
   const [content, setContent] = useState<string | null>(null);
@@ -32,27 +30,27 @@ export function GSDViewer() {
       .catch(err => setLoadError(String(err)));
   }, [filePath, project]);
 
-  function handleBack() {
-    showGSD.value = false;
-  }
+  if (!visible) return null;
 
   return (
-    <div id="gsd-viewer" style={{ display: visible ? 'flex' : 'none' }}>
+    <div id="gsd-viewer">
       <div id="gsd-viewer-bar">
-        <button id="gsd-back-btn" class="gsd-back-btn" type="button" onClick={handleBack}>
-          ← Board
-        </button>
-        {filePath && <span id="gsd-viewer-path">{filePath}</span>}
+        {filePath
+          ? <span id="gsd-viewer-path">{filePath}</span>
+          : <span id="gsd-viewer-path" style={{ color: '#555' }}>No file selected</span>
+        }
       </div>
       <div id="gsd-content">
         {loadError && (
           <div style={{ color: '#f66', padding: '8px' }}>{loadError}</div>
         )}
         {content !== null
-          ? <div
-              class="gsd-markdown"
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }}
-            />
+          ? filePath?.endsWith('.jsonl')
+            ? <JsonlViewer content={content} />
+            : <div
+                class="gsd-markdown"
+                dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }}
+              />
           : !loadError && (
             <div style={{ color: '#666', fontSize: '14px' }}>
               {filePath ? 'Loading…' : 'Select a file from the sidebar to view its contents.'}

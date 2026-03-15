@@ -1,6 +1,7 @@
 import { activeProject, projects, showGSD, switchProject } from '../state';
 import { SessionPanel } from './SessionPanel';
 import { GSDPanel } from './GSDPanel';
+import './Sidebar.css';
 
 export function Sidebar() {
   return (

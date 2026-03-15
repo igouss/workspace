@@ -1,0 +1,72 @@
+#board-header {
+  padding: 10px 16px 10px 296px;
+  border-bottom: 1px solid #333;
+  background: #222;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#board-project-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #e0e0e0;
+  flex: 1;
+}
+#task-create-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#task-title-input {
+  padding: 6px 10px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 13px;
+  outline: none;
+  width: 200px;
+  transition: border-color 0.12s;
+}
+#task-title-input:focus { border-color: #2d8a55; }
+#task-status-select {
+  padding: 6px 10px;
+  background: #1a1a1a;
+  border: 1px solid #444;
+  border-radius: 4px;
+  color: #e0e0e0;
+  font-size: 13px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.12s;
+}
+#task-status-select:focus { border-color: #2d8a55; }
+#task-add-btn {
+  padding: 6px 16px;
+  background: #2d8a55;
+  border: none;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+#task-add-btn:hover { background: #3aaa6a; }
+
+/* ===== ARCHIVE UI ===== */
+#archive-toggle {
+  padding: 5px 12px;
+  background: none;
+  border: 1px solid #555;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+#archive-toggle:hover { background: #2d2d2d; color: #e0e0e0; border-color: #777; }

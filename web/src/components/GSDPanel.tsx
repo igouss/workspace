@@ -2,6 +2,7 @@ import { useState, useEffect } from 'preact/hooks';
 import { activeProject, showGSD, gsdSelectedFile } from '../state';
 import { getGSDFiles, getGSDStructure } from '../api';
 import type { TreeNode, GSDStructure } from '../types';
+import './GSDPanel.css';
 
 /**
  * GSDPanel: file tree + milestone/slice structure nav, rendered inside #gsd-panel in Sidebar.

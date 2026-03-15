@@ -1,8 +1,17 @@
 import { useState } from 'preact/hooks';
-import { activeProject, sessions } from '../state';
+import { activeProject, activeSession } from '../state';
+import './QuakeTerminal.css';
+
+/** slug: lowercase + replace non-alphanumeric runs with '_' — matches monolith */
+function slug(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
+}
 
 /**
  * QuakeTerminal: collapsible/maximizable ttyd terminal panel.
+ *
+ * Session selection: click a session name in SessionPanel to load it here.
+ * ttyd runs at /ttyd/ (port 7681 via Caddy), session name passed as ?arg=<fullName>.
  *
  * Observability:
  *   document.getElementById('terminal-area').className
@@ -30,17 +39,18 @@ export function QuakeTerminal() {
     maximized ? 'maximized' : '',
   ].filter(Boolean).join(' ');
 
-  // Determine the ttyd iframe src from the active session (if any)
+  // Build iframe src: /ttyd/?arg=<projectSlug>_<sessionName>
+  // ttyd is served by Caddy at /ttyd/ proxied to localhost:7681 with --base-path /ttyd
   const project = activeProject.value ?? '';
-  const activeSession = sessions.value.find(s => s.attached);
-  const ttydSrc = activeSession
-    ? `/workspace/ttyd/${encodeURIComponent(project)}/${encodeURIComponent(activeSession.name)}/`
+  const session = activeSession.value;
+  const ttydSrc = (project && session)
+    ? `/ttyd/?arg=${encodeURIComponent(slug(project) + '_' + session)}`
     : '';
 
   return (
     <div id="terminal-area" class={areaClass}>
       <div id="terminal-bar">
-        <span>Terminal</span>
+        <span>Terminal{session ? `: ${session}` : ''}</span>
         <div id="terminal-controls">
           <button
             id="terminal-toggle"
@@ -65,7 +75,7 @@ export function QuakeTerminal() {
       <div id="terminal-wrap">
         {ttydSrc
           ? <iframe id="terminal" src={ttydSrc} title="Terminal" />
-          : <div id="terminal-empty-state">No active session — create one in the sidebar</div>
+          : <div id="terminal-empty-state">Select a session in the sidebar</div>
         }
       </div>
     </div>

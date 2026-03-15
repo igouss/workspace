@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
-import { activeProject, sessions, loadSessions } from '../state';
+import { activeProject, activeSession, sessions, loadSessions } from '../state';
 import { createSession, deleteSession } from '../api';
+import './SessionPanel.css';
 
 /** slug: lowercase + replace non-alphanumeric runs with '_' — matches monolith */
 function slug(s: string): string {
@@ -23,7 +24,12 @@ export function SessionPanel() {
 
   async function handleDelete(sessionName: string) {
     await deleteSession(activeProject.value!, sessionName);
+    if (activeSession.value === sessionName) activeSession.value = null;
     await loadSessions();
+  }
+
+  function handleOpen(sessionName: string) {
+    activeSession.value = sessionName;
   }
 
   const projectSlug = slug(activeProject.value!);
@@ -44,18 +50,25 @@ export function SessionPanel() {
       </form>
       <div id="session-list">
         {sessions.value.map((session) => (
-          <div key={session.name} class="session-card">
+          <div
+            key={session.name}
+            class={'session-card' + (session.name === activeSession.value ? ' active' : '')}
+            onClick={() => handleOpen(session.name)}
+          >
+            <span class="session-name-label">{session.name}</span>
             <a
-              class="session-name-label"
-              href={`/ttyd/${projectSlug}_${session.name}`}
+              class="session-ext-link"
+              href={`/ttyd/?arg=${encodeURIComponent(projectSlug + '_' + session.name)}`}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title="Open in new tab"
             >
-              {session.name}
+              ↗
             </a>
             <button
               class="session-del-btn"
-              onClick={() => handleDelete(session.name)}
+              onClick={(e) => { e.stopPropagation(); handleDelete(session.name); }}
             >
               ×
             </button>

@@ -2,6 +2,7 @@ import type { Task, TaskStatus } from '../types';
 import { activeProject } from '../state';
 import { getColumnDragProps } from '../hooks/useDragDrop';
 import { TaskCard } from './TaskCard';
+import './KanbanColumn.css';
 
 interface Props {
   status: TaskStatus;

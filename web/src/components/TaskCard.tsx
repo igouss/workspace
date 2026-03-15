@@ -2,6 +2,7 @@ import type { Task } from '../types';
 import { labelTextColor, updateTask } from '../api';
 import { activeProject, loadTasks, agentRunning } from '../state';
 import { getCardDragProps } from '../hooks/useDragDrop';
+import './TaskCard.css';
 
 interface Props {
   task: Task;

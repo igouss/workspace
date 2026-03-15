@@ -1,0 +1,75 @@
+.jl-root { display: flex; flex-direction: column; height: 100%; min-height: 0; font-size: 13px; }
+.jl-header { flex-shrink: 0; padding: 8px 12px; border-bottom: 1px solid #2d2d2d; background: #1e1e1e; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.jl-stats { display: flex; align-items: center; gap: 6px; color: #888; font-size: 12px; }
+.jl-stats-sep { color: #3a3a3a; }
+.jl-filters { display: flex; gap: 4px; }
+.jl-filter-btn { background: none; border: 1px solid #333; border-radius: 4px; color: #888; font-size: 11px; padding: 2px 8px; cursor: pointer; }
+.jl-filter-btn:hover { background: #2a2a2a; color: #bbb; }
+.jl-filter-btn.active { background: #1e3a2a; border-color: #3a6a4a; color: #5a9; }
+.jl-records { flex: 1; overflow-y: auto; padding: 4px 0; min-height: 0; }
+.jl-empty { color: #555; padding: 24px; text-align: center; }
+
+/* Record base */
+.jl-record { padding: 4px 12px; border-bottom: 1px solid #1e1e1e; display: flex; flex-direction: column; gap: 3px; }
+.jl-record:hover { background: #1e1e1e; }
+.jl-ts { font-size: 10px; color: #444; font-family: monospace; flex-shrink: 0; }
+
+/* Meta records (session/model/thinking) */
+.jl-record-meta { flex-direction: row; align-items: center; gap: 8px; padding: 3px 12px; }
+.jl-meta-label { font-size: 11px; color: #556; background: #222; border-radius: 3px; padding: 1px 5px; }
+.jl-meta-value { font-size: 12px; color: #7a8a7a; font-family: monospace; }
+.jl-meta-dim { font-size: 11px; color: #3a3a3a; }
+
+/* Role badges */
+.jl-role-badge { font-size: 10px; font-weight: 700; border-radius: 3px; padding: 1px 5px; display: inline-block; text-transform: uppercase; letter-spacing: 0.05em; width: fit-content; }
+.jl-role-assistant { background: #1a2a1a; color: #5a9; border: 1px solid #2a4a2a; }
+.jl-role-tool { background: #1a1a2a; color: #79a; border: 1px solid #2a2a4a; }
+
+/* Assistant turn */
+.jl-record-assistant { border-left: 2px solid #2a4a2a; }
+.jl-assistant-text { color: #c8c8c8; white-space: pre-wrap; line-height: 1.6; padding: 2px 0 4px; }
+.jl-usage { font-size: 10px; color: #3a3a3a; font-family: monospace; padding-top: 2px; }
+
+/* Tool result turn */
+.jl-record-toolresult { border-left: 2px solid #2a2a4a; }
+
+/* Prompt / job / custom */
+.jl-record-prompt { border-left: 2px solid #4a3a1a; }
+.jl-record-job { border-left: 2px solid #1a3a4a; }
+.jl-record-custom { border-left: 2px solid #2a2a2a; }
+
+/* Collapse */
+.jl-collapse { width: 100%; }
+.jl-collapse-toggle { background: none; border: none; cursor: pointer; color: #8a9a8a; font-size: 12px; padding: 2px 0; text-align: left; width: 100%; display: flex; align-items: flex-start; gap: 5px; font-family: monospace; }
+.jl-collapse-toggle:hover { color: #aec; }
+.jl-collapse-arrow { font-size: 9px; flex-shrink: 0; padding-top: 2px; }
+.jl-collapse-body { margin-top: 4px; }
+
+/* Pre blocks */
+.jl-thinking-pre,
+.jl-tool-pre,
+.jl-result-pre,
+.jl-job-pre,
+.jl-prompt-pre,
+.jl-custom-pre,
+.jl-unknown-pre {
+  background: #111;
+  border: 1px solid #222;
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-family: monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 400px;
+  overflow-y: auto;
+  color: #b0b8b0;
+  margin: 0;
+}
+.jl-thinking-pre { color: #8a8a5a; border-color: #2a2a18; background: #111108; }
+.jl-tool-pre { color: #8a9ab0; border-color: #18202a; }
+.jl-result-pre { color: #a0a8c0; border-color: #1e1e30; }
+.jl-job-pre { color: #a8c0b0; border-color: #183020; }
+.jl-prompt-pre { color: #909090; border-color: #282818; max-height: 600px; }
