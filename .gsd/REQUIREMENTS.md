@@ -191,6 +191,61 @@ This file is the explicit capability and coverage contract for the project.
 - Validation: validated (M002/S05 — TestProjectTaskAgent_Start/Abort/AutoAdvance/AlreadyRunning all pass; browser UAT: ▶ Run → 202, ⟳ Running indicator, teal border, agent_log streaming in modal, Abort clears state, agent_end → PUT auto-advance to next status column; task_updated SSE fires post-advance)
 - Notes: Success via agent_end sentinel string (D037), not exit code. nextStatus: planning→in_progress→testing→done. 503 when gsd not in PATH. 409 on double-POST. Auto-advance PUT uses full D033 payload. gsd --mode rpc protocol unverified against real binary — agent_end sentinel is strings.Contains (robust to surrounding JSON).
 
+### R022 — Vite + TypeScript + Preact Build Pipeline
+- Class: quality-attribute
+- Status: active
+- Description: The frontend build uses Vite 8 with TypeScript strict mode and Preact. `npm run build` inside `web/` produces `web/dist/` which Go embeds. The CMake pipeline runs `npm run build` before `go build`.
+- Why it matters: Replaces the 2150-line vanilla JS monolith with a typed, modular, maintainable codebase
+- Source: user
+- Primary owning slice: M003/S02
+- Supporting slices: M003/S03, M003/S04, M003/S05
+- Validation: unmapped
+- Notes: Vite base path must be `/workspace` to match Go server mount point. Go embed changes from `//go:embed web/index.html` (single file) to `//go:embed all:web/dist` (directory). Static file serving in server.go changes from raw byte write to `http.FileServer`.
+
+### R023 — Lint Enforcement — Warnings Are Build Failures
+- Class: quality-attribute
+- Status: active
+- Description: ESLint runs on every build. Any ESLint warning or error fails `npm run build`. TypeScript strict mode is active (no implicit any, strict null checks). The CMake pipeline inherits this — `make build` fails if lint fails.
+- Why it matters: Prevents warning accumulation and type drift; enforces standards from day one, not after the fact
+- Source: user
+- Primary owning slice: M003/S02
+- Supporting slices: M003/S05
+- Validation: unmapped
+- Notes: Use `vite-plugin-checker` for TypeScript type checking on a separate process during build. ESLint configured with `@typescript-eslint` ruleset. `--max-warnings 0` flag in ESLint invocation.
+
+### R024 — Playwright E2E Test Suite (Critical Paths)
+- Class: quality-attribute
+- Status: active
+- Description: A Playwright test suite covers the critical paths of the app: project list render, project switching, session CRUD, kanban board render, card open/edit/save, quick-create, cross-column drag, SSE update propagation, archive toggle, subtask count badge. Tests run against the real Go server (no mocks). They pass before migration starts and pass again after migration completes.
+- Why it matters: Framework-agnostic migration safety net — the only way to prove behavior is preserved through a full frontend rewrite
+- Source: user
+- Primary owning slice: M003/S01
+- Supporting slices: M003/S05
+- Validation: unmapped
+- Notes: Tests run against the server at `:7690`. Playwright config uses `webServer` to optionally start the server if not already running. Must pass green against vanilla JS (S01) and green again against Preact (S05).
+
+### R025 — Preact Component Architecture
+- Class: quality-attribute
+- Status: active
+- Description: The frontend is decomposed into focused Preact components with TypeScript types. Each component has a single responsibility. Global state uses Preact signals. No component exceeds ~200 lines.
+- Why it matters: The 2150-line monolith makes every change a mine-field — proper component boundaries restore the ability to reason about and modify individual features
+- Source: user
+- Primary owning slice: M003/S03
+- Supporting slices: M003/S04
+- Validation: unmapped
+- Notes: Component tree: App → Sidebar (ProjectList, ProjectItem, SessionPanel) + Main (BoardHeader, KanbanBoard → KanbanColumn → TaskCard) + TaskModal + QuakeTerminal + GSDViewer. TypeScript interfaces for all API shapes in `web/src/types.ts`.
+
+### R026 — Go Embed Modernization
+- Class: quality-attribute
+- Status: active
+- Description: The Go binary embeds `web/dist/` as a directory via `embed.FS`. The server serves static assets via `http.FileServer` with the embedded FS. SPA routing: all non-API `/workspace/*` requests serve `index.html`.
+- Why it matters: Single-file embed breaks with Vite — hashed asset filenames require directory serving
+- Source: inferred
+- Primary owning slice: M003/S02
+- Supporting slices: none
+- Validation: unmapped
+- Notes: `//go:embed all:web/dist`. Strip `web/dist` prefix from embed.FS before handing to `http.FileServer`. SPA fallback: handle catches `/workspace/*` after API routes, serves `index.html` for unmatched paths.
+
 ## Deferred
 
 ### R018 — Custom Kanban Columns
@@ -252,14 +307,19 @@ This file is the explicit capability and coverage contract for the project.
 | R007 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
 | R008 | primary-user-loop | active | M001/S03 | M001/S04 | validated (S04) |
 | R009 | quality-attribute | active | M001/S01 | none | validated (S01) |
-| R010 | core-capability | active | M001/S05 | M001/S04 | validated (S05 — broker fan-out confirmed; two-tab live updates < 100ms) |
-| R011 | primary-user-loop | active | M002/S01 | M002/S03 | validated (M002/S03 — archive toggle, TestProjectTasks_Archive pass) |
-| R012 | primary-user-loop | active | M002/S01 | M002/S03 | validated (M002/S03 — child count badge, subtask list, TestProjectTasks_ParentChild pass) |
-| R013 | primary-user-loop | active | M002/S02 | none | validated (M002/S02 — ~ toggle, CMD/TERM badge, double-ESC mode flip) |
-| R014 | primary-user-loop | active | M002/S02 | none | validated (M002/S02 — CSS overlay maximize, double-ESC exits maximize) |
-| R015 | primary-user-loop | active | M002/S04 | none | validated (M002/S04 — GSD tab, file tree, markdown viewer, TestProjectGSD_Files pass) |
-| R016 | primary-user-loop | active | M002/S04 | none | validated (M002/S04 — structure accordion ✓/○, TestProjectGSD_Structure pass) |
-| R017 | primary-user-loop | active | M002/S05 | M002/S01, M002/S04 | validated (M002/S05 — subprocess spawn, SSE streaming, auto-advance, all 4 agent tests pass) |
+| R010 | core-capability | active | M001/S05 | M001/S04 | validated (S05) |
+| R011 | primary-user-loop | active | M002/S01 | M002/S03 | validated (M002/S03) |
+| R012 | primary-user-loop | active | M002/S01 | M002/S03 | validated (M002/S03) |
+| R013 | primary-user-loop | active | M002/S02 | none | validated (M002/S02) |
+| R014 | primary-user-loop | active | M002/S02 | none | validated (M002/S02) |
+| R015 | primary-user-loop | active | M002/S04 | none | validated (M002/S04) |
+| R016 | primary-user-loop | active | M002/S04 | none | validated (M002/S04) |
+| R017 | primary-user-loop | active | M002/S05 | M002/S01, M002/S04 | validated (M002/S05) |
+| R022 | quality-attribute | active | M003/S02 | M003/S03, S04, S05 | unmapped |
+| R023 | quality-attribute | active | M003/S02 | M003/S05 | unmapped |
+| R024 | quality-attribute | active | M003/S01 | M003/S05 | unmapped |
+| R025 | quality-attribute | active | M003/S03 | M003/S04 | unmapped |
+| R026 | quality-attribute | active | M003/S02 | none | unmapped |
 | R018 | differentiator | deferred | none | none | unmapped |
 | R019 | differentiator | deferred | none | none | unmapped |
 | R020 | anti-feature | out-of-scope | none | none | n/a |
@@ -267,7 +327,7 @@ This file is the explicit capability and coverage contract for the project.
 
 ## Coverage Summary
 
-- Active requirements: 17
-- Mapped to slices: 17
-- Validated: 17 (R001–R017 — all proved through M001/S01–S05 and M002/S01–S05 tests and browser flows)
+- Active requirements: 22
+- Mapped to slices: 22
+- Validated: 17 (R001–R017)
 - Unmapped active requirements: 0

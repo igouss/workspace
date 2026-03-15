@@ -31,6 +31,8 @@ Working features:
 - **GSD Doc Viewer** — GET /gsd/files, /gsd/file, /gsd/structure; sidebar Board/GSD tab; expand/collapse file tree; ✓/○ structure accordion; inline markdown viewer; ← Board restores kanban; path traversal blocked
 - **GSD Agent Integration** — POST /tasks/{id}/agent spawns gsd subprocess in project dir; stdout streams as agent_log SSE events into modal log panel; agent_end sentinel triggers PUT auto-advance to next status column; DELETE /tasks/{id}/agent sends SIGTERM (idempotent); ▶ Run button on all task cards with ⟳ Running indicator and teal border; Abort button in modal; 409 on double-run; 503 when gsd not in PATH
 
+M003 in planning: migrating frontend from vanilla JS monolith to Vite + TypeScript + Preact, with Playwright E2E tests and lint enforcement baked into the build pipeline.
+
 ## Architecture / Key Patterns
 
 - Go 1.25, `modernc.org/sqlite` (pure Go, no CGO)
@@ -40,17 +42,17 @@ Working features:
 - `internal/db` — SQLite layer: users, projects (S01+S02), tasks/labels (S03), parent_id/archived (M002/S01)
 - `internal/auth` — middleware: `Tailscale-User-Login` header → auto-provision user → attach to context
 - `internal/server` — HTTP mux; routes for sessions, tasks, projects, GSD endpoints, agent endpoints
-- `web/index.html` — entire frontend, embedded via `//go:embed`, vanilla JS + fetch (no frameworks)
+- `web/` — frontend: Vite + TypeScript + Preact (M003); previously a single vanilla JS `web/index.html`
 - Deploy: CMake pipeline (test → build → `systemctl --user restart workspace-manager`)
 - Auth: Caddy injects `Tailscale-User-Login` header for all tailnet requests
 
 ### Critical Frontend Development Note
 
-`web/index.html` is compiled into the binary via `go:embed` at build time. Browser reload alone serves the old embedded version. Every frontend change requires `go build` + server restart to take effect (D034).
+`web/dist/` is compiled into the binary via `go:embed` at build time. Browser reload alone serves the old embedded version. Every frontend change requires `npm run build` (in `web/`) + `go build` + server restart to take effect.
 
 ## Capability Contract
 
-See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active requirements (R001–R017) are validated.
+See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active requirements (R001–R017) are validated. R022–R026 are active for M003.
 
 ## Milestone Sequence
 
@@ -66,3 +68,4 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active r
   - [x] S03: Parent/Child Task UI — complete (archive toggle, child count badge, parent picker, subtask list, scroll-to-parent highlight)
   - [x] S04: GSD Doc Viewer + Navigation Panel — complete (3 GSD endpoints, sidebar tab, file tree, structure panel, markdown viewer)
   - [x] S05: GSD Agent Integration — complete (subprocess spawn, SSE streaming, auto-advance on agent_end, Abort, 4 contract tests)
+- [ ] M003: Frontend Architecture Migration — Vite + TypeScript + Preact, Playwright E2E tests, lint enforcement in build pipeline
