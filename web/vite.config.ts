@@ -11,4 +11,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
   },
+  server: {
+    allowedHosts: ['fedora.mist-walleye.ts.net'],
+    proxy: {
+      '/workspace/api': 'http://localhost:7690',
+    },
+  },
 });

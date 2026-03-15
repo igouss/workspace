@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -39,7 +38,6 @@ func serverSlug(s string) string {
 type Server struct {
 	mgr          *manager.Manager
 	store        *kanban.Store
-	webFS        fs.FS
 	mux          *http.ServeMux
 	db           *db.DB
 	projectsRoot string
@@ -48,11 +46,10 @@ type Server struct {
 	AgentCmd     string   // default "gsd"; settable in tests
 }
 
-func New(mgr *manager.Manager, webFS fs.FS, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
+func New(mgr *manager.Manager, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
 	s := &Server{
 		mgr:          mgr,
 		store:        store,
-		webFS:        webFS,
 		mux:          http.NewServeMux(),
 		db:           database,
 		projectsRoot: projectsRoot,
@@ -140,48 +137,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// handleWorkspace is the SPA catch-all for /workspace and /workspace/*.
-// API routes registered with method+path patterns take priority (Go 1.22 mux).
-// For static assets that exist in webFS, they are served directly via FileServer.
-// For any other path (including /workspace itself), index.html is served so the
-// client-side router can handle the URL.
+// handleWorkspace returns 404 for unrecognised /workspace paths.
+// Static assets and SPA routing are now handled by the Vite dev server;
+// only /workspace/api/* routes are served by this binary.
 func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
-	// Strip the /workspace prefix to get the relative path within webFS.
-	// e.g. /workspace/assets/main-abc.js → assets/main-abc.js
-	//      /workspace                     → (empty) → index.html
-	//      /workspace/                    → (empty) → index.html
-	rel := strings.TrimPrefix(r.URL.Path, "/workspace")
-	rel = strings.TrimPrefix(rel, "/")
-
-	if rel != "" {
-		// Check whether the file exists in the embedded FS.
-		f, err := s.webFS.Open(rel)
-		if err == nil {
-			stat, statErr := f.Stat()
-			f.Close()
-			if statErr == nil && !stat.IsDir() {
-				// Real file found — serve it via FileServer.
-				// Strip /workspace prefix so FileServer sees the path relative to webFS root.
-				http.StripPrefix("/workspace/", http.FileServer(http.FS(s.webFS))).ServeHTTP(w, r)
-				return
-			}
-		}
-		// File not found or is a directory — fall through to SPA index.
-		log.Printf("SPA fallback: %s not found in webFS, serving index.html", rel)
-	}
-
-	// Serve index.html for SPA routing.
-	s.serveIndex(w)
-}
-
-func (s *Server) serveIndex(w http.ResponseWriter) {
-	indexData, err := fs.ReadFile(s.webFS, "index.html")
-	if err != nil {
-		http.Error(w, "index.html not found", http.StatusInternalServerError)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html")
-	w.Write(indexData)
+	http.NotFound(w, r)
 }
 
 // handleProjectEvents handles GET /workspace/api/projects/{name}/events.

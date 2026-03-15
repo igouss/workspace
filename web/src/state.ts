@@ -28,6 +28,9 @@ export const labels = signal<Label[]>([]);
 export const users = signal<User[]>([]);
 export const showArchived = signal<boolean>(false);
 export const showGSD = signal<boolean>(false);
+// Currently selected session name (short name, within active project).
+// Set by SessionPanel on click; cleared on project switch; drives QuakeTerminal iframe.
+export const activeSession = signal<string | null>(null);
 
 // ── Load helpers ──────────────────────────────────────────────────────────────
 
@@ -54,6 +57,7 @@ export async function loadUsers(): Promise<void> {
 
 export function switchProject(name: string): void {
   activeProject.value = name;
+  activeSession.value = null;
   history.pushState(null, '', `?project=${encodeURIComponent(name)}`);
   loadTasks();
   loadSessions();

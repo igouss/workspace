@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"workspace-manager/internal/db"
@@ -46,41 +45,8 @@ func newTestServer(t *testing.T) (*httptest.Server, string) {
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), projectsRoot
-}
-
-func TestServeIndex(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/workspace")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("GET /workspace: got %d, want 200", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "text/html") {
-		t.Errorf("Content-Type: got %q, want text/html", ct)
-	}
-}
-
-func TestServeIndexTrailingSlash(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/workspace/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("GET /workspace/: got %d, want 200", resp.StatusCode)
-	}
 }
 
 func TestTasksEmpty(t *testing.T) {
@@ -289,23 +255,6 @@ func TestCORSPreflight(t *testing.T) {
 	}
 }
 
-func TestUnknownPath(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/workspace/api/nonexistent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	// SPA routing: unknown /workspace/* paths serve index.html (200), not 404.
-	// A 502 means the server died/panicked — that's the real failure mode to guard against.
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("GET unknown API path: got %d, want 200 (SPA fallback); a 502 means server is broken", resp.StatusCode)
-	}
-}
-
 // TestProjectsList verifies GET /workspace/api/projects returns 200 with a
 // JSON array containing name/path/active fields for each discovered git repo.
 func TestProjectsList(t *testing.T) {
@@ -469,7 +418,7 @@ func newTestServerWithDB(t *testing.T) (*httptest.Server, *db.DB) {
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database
 }
 
@@ -1299,7 +1248,7 @@ func newTestServerWithDBAndPath(t *testing.T) (*httptest.Server, *db.DB, string)
 		t.Fatal(err)
 	}
 	mgr := manager.New()
-	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, store, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database, repoPath
 }
 
@@ -1527,7 +1476,7 @@ func newAgentTestServer(t *testing.T) (*httptest.Server, *server.Server, *db.DB,
 	}
 	mgr := manager.New()
 	broker := sse.NewBroker()
-	srv := server.New(mgr, fstest.MapFS{"index.html": &fstest.MapFile{Data: []byte("<html>ok</html>")}}, store, database, projectsRoot, broker)
+	srv := server.New(mgr, store, database, projectsRoot, broker)
 	ts := httptest.NewServer(srv)
 	return ts, srv, database, repoPath
 }

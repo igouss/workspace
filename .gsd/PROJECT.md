@@ -46,9 +46,46 @@ M003 in progress: migrating frontend from vanilla JS monolith to Vite + TypeScri
 - Deploy: CMake pipeline (test → build → `systemctl --user restart workspace-manager`)
 - Auth: Caddy injects `Tailscale-User-Login` header for all tailnet requests
 
+## Deployment / Infrastructure
+
+**How the app is served at `https://fedora.mist-walleye.ts.net/workspace/`:**
+
+```
+Browser → Tailscale → Caddy (:443)
+                         └─ /workspace* → reverse_proxy localhost:5173  (Vite dev server)
+                                               └─ /workspace/api/* → proxy localhost:7690  (Go backend)
+```
+
+Two processes must be running:
+
+| Process | Port | Systemd unit |
+|---|---|---|
+| Go backend (`workspace-manager`) | `:7690` | `workspace-manager.service` |
+| Vite dev server | `:5173` | `workspace-frontend.service` |
+
+**Why Vite in production (not `go:embed`)?**  
+The Go binary *does* embed `web/dist/` at compile time (`//go:embed all:web/dist`), but Caddy bypasses the binary entirely for the frontend — it proxies `/workspace*` straight to the Vite dev server at `:5173`. The Vite server in turn proxies `/workspace/api/*` to the Go backend. This means:
+- You get hot-module reload without rebuilding the binary during development
+- The Caddy config at `~/IdeaProjects/infra/Caddyfile` is the authoritative routing source — **not** the Go server
+- The Go binary's embedded `web/dist/` is effectively unused while this setup is in place
+
+**Starting / restarting:**
+```bash
+systemctl --user start workspace-manager       # Go backend
+systemctl --user start workspace-frontend      # Vite dev server
+```
+
+Both are enabled (`WantedBy=default.target`) and restart on failure.
+
+**Node runtime:** Vite uses the fnm-managed Node installation:  
+`~/.local/share/fnm/node-versions/v25.2.1/installation/bin/node`  
+The `workspace-frontend.service` unit hardcodes this path — update it if the Node version changes.
+
+**Caddy config:** `~/IdeaProjects/infra/Caddyfile` — the `/workspace*` block controls routing. The `@tailnet` matcher gates access to Tailscale network clients only; non-tailnet requests get 403.
+
 ### Critical Frontend Development Note
 
-`web/dist/` is compiled into the binary via `go:embed` at build time. Browser reload alone serves the old embedded version. Every frontend change requires `npm run build` (in `web/`) + `go build` + server restart to take effect.
+`web/dist/` is compiled into the binary via `go:embed` at build time, but **Caddy serves from the Vite dev server, not the binary**. For the live site, just saving a file triggers HMR. To rebuild the embedded binary (e.g. for a self-contained deploy): `npm run build` (in `web/`) + `go build` + `systemctl --user restart workspace-manager`.
 
 ## Capability Contract
 

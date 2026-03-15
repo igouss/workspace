@@ -106,17 +106,6 @@ export function createLabel(project: string, name: string, color: string): Promi
   });
 }
 
-export function deleteLabel(project: string, id: number): Promise<void> {
-  return fetch(
-    `${BASE}/projects/${encodeURIComponent(project)}/labels/${id}`,
-    { method: 'DELETE' }
-  ).then(() => undefined);
-}
-
-export function setTaskLabels(project: string, taskId: number, labelIds: number[]): Promise<Task> {
-  return updateTask(project, taskId, { label_ids: labelIds });
-}
-
 export function getUsers(): Promise<User[]> {
   return req<User[]>(`${BASE}/users`);
 }
