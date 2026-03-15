@@ -66,7 +66,7 @@ This milestone is complete only when all are true:
 - [x] **S03: Parent/Child Task UI** `risk:low` `depends:[S01]`
   > After this: parent task cards show a child count badge (e.g., "2 subtasks"). The card detail modal has a "Subtasks" section listing child tasks, and a "Parent" picker to set or clear a parent. A "Add Subtask" button creates a child task pre-linked to the current parent. Clicking the parent link scrolls to and highlights the parent card.
 
-- [ ] **S05: GSD Agent Integration** `risk:high` `depends:[S01,S04]`
+- [x] **S05: GSD Agent Integration** `risk:high` `depends:[S01,S04]`
   > After this: a "Run Agent" button appears on kanban task cards. Clicking it spawns `gsd --mode rpc` in the project directory, streams JSON-line output live into a log panel inside the card modal, and shows a running indicator on the card. An "Abort" button sends SIGTERM. On successful agent exit (exit code 0), the task auto-advances to the next status column. Verified by running a real `gsd` agent on a real task and watching the status transition.
 
 ---

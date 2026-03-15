@@ -28,7 +28,9 @@ Deployed at `:7690` (behind Caddy at `/workspace`). Working features:
 - **Quake terminal** — ~ key toggles terminal slide up/down; CMD/TERM mode badge; double-ESC mode switch; maximize overlay; focus-trap pattern for iframe keyboard isolation
 - **GSD Doc Viewer** — GET /gsd/files, /gsd/file, /gsd/structure; sidebar GSD tab with file tree (expand/collapse), structure accordion (✓/○), inline markdown viewer
 
-M001 complete. All 5 slices done. All 10 active requirements (R001–R010) validated. 7 packages, all tests green with -race.
+- **GSD Agent Integration** — POST /tasks/{id}/agent spawns `gsd` subprocess in project dir; stdout streams as `agent_log` SSE events; `agent_end` sentinel triggers auto-advance to next status column via PUT; DELETE /tasks/{id}/agent sends SIGTERM; ▶ Run button on all task cards with ⟳ Running indicator and teal border; scrollable log panel in card modal; Abort button; 409 on double-run; 503 when gsd not in PATH
+
+M001 complete. M002 complete. All 5 slices done. All 10 active requirements (R001–R010) validated. 7 packages, all tests green with -race.
 
 ## Architecture / Key Patterns
 
@@ -55,9 +57,12 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract, requirement sta
   - [x] S03: Kanban v2 Backend — complete
   - [x] S04: Frontend v2 — complete
   - [x] S05: Real-Time SSE — complete
-- [ ] M002: Enhanced Workspace — Task Hierarchy, Terminal UX, and GSD Integration
+- [x] M002: Enhanced Workspace — Task Hierarchy, Terminal UX, and GSD Integration
   - [x] S01: Task Data Model Evolution — complete (parent_id/archived schema, full wire format, 11 new contract tests)
   - [x] S02: Quake Terminal + Mode System — complete
+  - [x] S03: Parent/Child Task UI — complete
+  - [x] S04: GSD Doc Viewer + Navigation Panel — complete
+  - [x] S05: GSD Agent Integration — complete (subprocess spawn, SSE streaming, auto-advance on agent_end)
   - [x] S03: Parent/Child Task UI — complete (archive toggle, child count badge, parent picker, subtask list, scroll-to-parent highlight)
   - [x] S04: GSD Doc Viewer + Navigation Panel — complete (3 GSD endpoints, sidebar tab, file tree, structure panel, markdown viewer)
   - [ ] S05: GSD Agent Integration (depends: S01 ✅, S04)
