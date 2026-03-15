@@ -10,9 +10,9 @@ import (
 
 var nonAlphanumRe = regexp.MustCompile(`[^a-z0-9]+`)
 
-// slug converts s to a lowercase tmux-safe identifier: any run of
+// Slug converts s to a lowercase tmux-safe identifier: any run of
 // non-alphanumeric characters is replaced by a single underscore.
-func slug(s string) string {
+func Slug(s string) string {
 	return nonAlphanumRe.ReplaceAllString(strings.ToLower(s), "_")
 }
 
@@ -115,7 +115,7 @@ func (m *Manager) ListForProject(projectName string) ([]Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	prefix := slug(projectName) + "_"
+	prefix := Slug(projectName) + "_"
 	var result []Session
 	for _, s := range all {
 		if strings.HasPrefix(s.Name, prefix) {
@@ -130,7 +130,7 @@ func (m *Manager) ListForProject(projectName string) ([]Session, error) {
 // at the given working directory. The returned Session has Name set to sessionName
 // (the un-prefixed user-visible name).
 func (m *Manager) CreateForProject(projectName, sessionName, cwd string) (Session, error) {
-	fullName := slug(projectName) + "_" + sessionName
+	fullName := Slug(projectName) + "_" + sessionName
 	s, err := m.Create(fullName, cwd)
 	if err != nil {
 		return Session{}, err
@@ -139,7 +139,7 @@ func (m *Manager) CreateForProject(projectName, sessionName, cwd string) (Sessio
 	return s, nil
 }
 
-// DeleteForProject kills the tmux session named "{slug(projectName)}_{sessionName}".
+// DeleteForProject kills the tmux session named "{Slug(projectName)}_{sessionName}".
 func (m *Manager) DeleteForProject(projectName, sessionName string) error {
-	return m.Delete(slug(projectName) + "_" + sessionName)
+	return m.Delete(Slug(projectName) + "_" + sessionName)
 }

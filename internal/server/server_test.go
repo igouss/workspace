@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"workspace-manager/internal/db"
-	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/server"
 	"workspace-manager/internal/sse"
@@ -40,189 +39,17 @@ func newTestServer(t *testing.T) (*httptest.Server, string) {
 		}
 	}
 
-	store, err := kanban.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	mgr := manager.New()
-	srv := server.New(mgr, store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), projectsRoot
 }
 
-func TestTasksEmpty(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	resp, err := http.Get(ts.URL + "/workspace/api/tasks")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("GET /workspace/api/tasks: got %d, want 200", resp.StatusCode)
-	}
-
-	var tasks []interface{}
-	if err := json.NewDecoder(resp.Body).Decode(&tasks); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if len(tasks) != 0 {
-		t.Errorf("expected empty array, got %d tasks", len(tasks))
-	}
-}
-
-func TestTaskCreate(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	body := `{"title":"Fix the 502","status":"planning"}`
-	resp, err := http.Post(ts.URL+"/workspace/api/tasks", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusCreated {
-		t.Errorf("POST /workspace/api/tasks: got %d, want 201", resp.StatusCode)
-	}
-
-	var task kanban.Task
-	if err := json.NewDecoder(resp.Body).Decode(&task); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if task.ID == 0 {
-		t.Error("expected non-zero task ID")
-	}
-	if task.Title != "Fix the 502" {
-		t.Errorf("title: got %q, want %q", task.Title, "Fix the 502")
-	}
-	if task.Status != kanban.StatusPlanning {
-		t.Errorf("status: got %q, want %q", task.Status, kanban.StatusPlanning)
-	}
-}
-
-func TestTaskCreateInvalidStatus(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	body := `{"title":"Something","status":"garbage"}`
-	resp, err := http.Post(ts.URL+"/workspace/api/tasks", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("POST with invalid status: got %d, want 400", resp.StatusCode)
-	}
-}
-
-func TestTaskCreateMissingTitle(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	body := `{"status":"planning"}`
-	resp, err := http.Post(ts.URL+"/workspace/api/tasks", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("POST with missing title: got %d, want 400", resp.StatusCode)
-	}
-}
-
-func TestTaskUpdate(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	// Create first
-	body := `{"title":"Original","status":"planning"}`
-	resp, err := http.Post(ts.URL+"/workspace/api/tasks", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	var created kanban.Task
-	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
-		t.Fatalf("decode create response: %v", err)
-	}
-
-	// Update it
-	updateBody := `{"title":"Updated","status":"in_progress"}`
-	req, _ := http.NewRequest(http.MethodPut, ts.URL+"/workspace/api/tasks/1", strings.NewReader(updateBody))
-	req.Header.Set("Content-Type", "application/json")
-	updateResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer updateResp.Body.Close()
-
-	if updateResp.StatusCode != http.StatusOK {
-		t.Errorf("PUT /workspace/api/tasks/1: got %d, want 200", updateResp.StatusCode)
-	}
-
-	var updated kanban.Task
-	if err := json.NewDecoder(updateResp.Body).Decode(&updated); err != nil {
-		t.Fatalf("decode update response: %v", err)
-	}
-	if updated.Title != "Updated" {
-		t.Errorf("updated title: got %q, want %q", updated.Title, "Updated")
-	}
-	if updated.Status != kanban.StatusInProgress {
-		t.Errorf("updated status: got %q, want %q", updated.Status, kanban.StatusInProgress)
-	}
-}
-
-func TestTaskDelete(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	// Create first
-	body := `{"title":"To Delete","status":"planning"}`
-	resp, err := http.Post(ts.URL+"/workspace/api/tasks", "application/json", strings.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-
-	// Delete it
-	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/workspace/api/tasks/1", nil)
-	delResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer delResp.Body.Close()
-
-	if delResp.StatusCode != http.StatusNoContent {
-		t.Errorf("DELETE /workspace/api/tasks/1: got %d, want 204", delResp.StatusCode)
-	}
-}
-
-func TestTaskNotFound(t *testing.T) {
-	ts, _ := newTestServer(t)
-	defer ts.Close()
-
-	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/workspace/api/tasks/9999", nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("DELETE non-existent task: got %d, want 404", resp.StatusCode)
-	}
-}
 
 func TestCORSHeaders(t *testing.T) {
 	ts, _ := newTestServer(t)
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL + "/workspace/api/tasks")
+	resp, err := http.Get(ts.URL + "/workspace/api/projects")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +65,7 @@ func TestCORSPreflight(t *testing.T) {
 	ts, _ := newTestServer(t)
 	defer ts.Close()
 
-	req, _ := http.NewRequest(http.MethodOptions, ts.URL+"/workspace/api/tasks", nil)
+	req, _ := http.NewRequest(http.MethodOptions, ts.URL+"/workspace/api/projects", nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -254,6 +81,7 @@ func TestCORSPreflight(t *testing.T) {
 		t.Errorf("Access-Control-Allow-Methods: got %q, want it to include PUT", methods)
 	}
 }
+
 
 // TestProjectsList verifies GET /workspace/api/projects returns 200 with a
 // JSON array containing name/path/active fields for each discovered git repo.
@@ -413,12 +241,8 @@ func newTestServerWithDB(t *testing.T) (*httptest.Server, *db.DB) {
 		}
 	}
 
-	store, err := kanban.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	mgr := manager.New()
-	srv := server.New(mgr, store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database
 }
 
@@ -712,7 +536,10 @@ func TestProjectTasks_Position(t *testing.T) {
 	}
 
 	// GET tasks — B should come before A (lower position)
-	listResp, _ := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks")
+	listResp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks")
+	if err != nil {
+		t.Fatalf("GET tasks: %v", err)
+	}
 	defer listResp.Body.Close()
 
 	var tasks []struct {
@@ -787,7 +614,10 @@ func TestProjectLabels_CRUD(t *testing.T) {
 	}
 
 	// List again — must be empty
-	listResp2, _ := http.Get(ts.URL + "/workspace/api/projects/myproj/labels")
+	listResp2, err := http.Get(ts.URL + "/workspace/api/projects/myproj/labels")
+	if err != nil {
+		t.Fatalf("GET labels: %v", err)
+	}
 	defer listResp2.Body.Close()
 	var labels2 []interface{}
 	json.NewDecoder(listResp2.Body).Decode(&labels2)
@@ -1243,12 +1073,8 @@ func newTestServerWithDBAndPath(t *testing.T) (*httptest.Server, *db.DB, string)
 		t.Fatalf("FindOrCreateProject: %v", err)
 	}
 
-	store, err := kanban.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	mgr := manager.New()
-	srv := server.New(mgr, store, database, projectsRoot, sse.NewBroker())
+	srv := server.New(mgr, database, projectsRoot, sse.NewBroker())
 	return httptest.NewServer(srv), database, repoPath
 }
 
@@ -1470,13 +1296,9 @@ func newAgentTestServer(t *testing.T) (*httptest.Server, *server.Server, *db.DB,
 		t.Fatalf("FindOrCreateProject: %v", err)
 	}
 
-	store, err := kanban.NewStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
 	mgr := manager.New()
 	broker := sse.NewBroker()
-	srv := server.New(mgr, store, database, projectsRoot, broker)
+	srv := server.New(mgr, database, projectsRoot, broker)
 	ts := httptest.NewServer(srv)
 	return ts, srv, database, repoPath
 }

@@ -17,9 +17,9 @@ func TestSlug(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		got := slug(tc.input)
+		got := Slug(tc.input)
 		if got != tc.want {
-			t.Errorf("slug(%q) = %q, want %q", tc.input, got, tc.want)
+			t.Errorf("Slug(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 }

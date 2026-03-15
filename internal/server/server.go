@@ -21,23 +21,13 @@ import (
 
 	"workspace-manager/internal/auth"
 	"workspace-manager/internal/db"
-	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/projects"
 	"workspace-manager/internal/sse"
 )
 
-// serverSlug converts a string to a lowercase tmux-safe identifier.
-// Mirrors manager.slug() — inlined here since manager.slug is unexported.
-var serverSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
-
-func serverSlug(s string) string {
-	return serverSlugRe.ReplaceAllString(strings.ToLower(s), "_")
-}
-
 type Server struct {
 	mgr          *manager.Manager
-	store        *kanban.Store
 	mux          *http.ServeMux
 	db           *db.DB
 	projectsRoot string
@@ -46,10 +36,9 @@ type Server struct {
 	AgentCmd     string   // default "gsd"; settable in tests
 }
 
-func New(mgr *manager.Manager, store *kanban.Store, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
+func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
 	s := &Server{
 		mgr:          mgr,
-		store:        store,
 		mux:          http.NewServeMux(),
 		db:           database,
 		projectsRoot: projectsRoot,
@@ -68,28 +57,6 @@ func New(mgr *manager.Manager, store *kanban.Store, database *db.DB, projectsRoo
 			return
 		}
 		s.handleSession(w, r, name)
-	})
-
-	// Legacy task routes (v1 API)
-	s.mux.HandleFunc("/workspace/api/tasks", s.handleTasks)
-	s.mux.HandleFunc("/workspace/api/tasks/", func(w http.ResponseWriter, r *http.Request) {
-		rest := strings.TrimPrefix(r.URL.Path, "/workspace/api/tasks/")
-		if strings.HasSuffix(rest, "/send") {
-			idStr := strings.TrimSuffix(rest, "/send")
-			id, err := strconv.Atoi(idStr)
-			if err != nil {
-				http.Error(w, "invalid task id", http.StatusBadRequest)
-				return
-			}
-			s.handleTaskSend(w, r, id)
-			return
-		}
-		id, err := strconv.Atoi(rest)
-		if err != nil {
-			http.Error(w, "invalid task id", http.StatusBadRequest)
-			return
-		}
-		s.handleTask(w, r, id)
 	})
 
 	// Project/session routes — Go 1.22 method+pattern syntax
@@ -346,107 +313,6 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, name stri
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
-}
-
-func (s *Server) handleTasks(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodGet:
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(s.store.List())
-
-	case http.MethodPost:
-		var req struct {
-			Title       string        `json:"title"`
-			Description string        `json:"description"`
-			Status      kanban.Status `json:"status"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON", http.StatusBadRequest)
-			return
-		}
-		if req.Title == "" {
-			http.Error(w, "title required", http.StatusBadRequest)
-			return
-		}
-		if req.Status == "" {
-			req.Status = kanban.StatusPlanning
-		}
-		task, err := s.store.Create(req.Title, req.Description, req.Status)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(task)
-
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func (s *Server) handleTask(w http.ResponseWriter, r *http.Request, id int) {
-	switch r.Method {
-	case http.MethodPut:
-		var req struct {
-			Title       string        `json:"title"`
-			Description string        `json:"description"`
-			Status      kanban.Status `json:"status"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "invalid JSON", http.StatusBadRequest)
-			return
-		}
-		task, err := s.store.Update(id, req.Title, req.Description, req.Status)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(task)
-
-	case http.MethodDelete:
-		if err := s.store.Delete(id); err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-func (s *Server) handleTaskSend(w http.ResponseWriter, r *http.Request, id int) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var req struct {
-		Session string `json:"session"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "invalid JSON", http.StatusBadRequest)
-		return
-	}
-	if req.Session == "" {
-		http.Error(w, "session required", http.StatusBadRequest)
-		return
-	}
-	task, ok := s.store.Get(id)
-	if !ok {
-		http.Error(w, "task not found", http.StatusNotFound)
-		return
-	}
-	text := task.Title
-	if task.Description != "" {
-		text += ": " + task.Description
-	}
-	if err := s.mgr.SendKeys(req.Session, text); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // ── Kanban v2 handlers ────────────────────────────────────────────────────────
@@ -934,7 +800,7 @@ func (s *Server) handleProjectTaskSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessionKey := serverSlug(name) + "_" + req.Session
+	sessionKey := manager.Slug(name) + "_" + req.Session
 	if err := s.mgr.SendKeys(sessionKey, task.Title); err != nil {
 		log.Printf("handleProjectTaskSend: SendKeys %s: %v", sessionKey, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -1372,7 +1238,7 @@ func (s *Server) handleProjectTaskAgentPost(w http.ResponseWriter, r *http.Reque
 
 	cmd := exec.CommandContext(ctx, gsdPath, "--mode", "rpc", "--no-session")
 	cmd.Dir = proj.Path
-	cmd.Env = append(os.Environ())
+	cmd.Env = os.Environ()
 	cmd.WaitDelay = 10 * time.Second // safety net: force-close pipes if process outlives kill
 
 	stdin, err := cmd.StdinPipe()

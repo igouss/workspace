@@ -9,7 +9,6 @@ import (
 
 	"workspace-manager/internal/auth"
 	"workspace-manager/internal/db"
-	"workspace-manager/internal/kanban"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/server"
 	"workspace-manager/internal/sse"
@@ -37,11 +36,6 @@ func main() {
 		log.Printf("db: MigrateFromJSON: %v", err)
 	}
 
-	store, err := kanban.NewStore(*dataDir)
-	if err != nil {
-		log.Fatal("kanban store:", err)
-	}
-
 	home, err := os.UserHomeDir()
 	if err != nil {
 		log.Fatal("cannot determine home dir:", err)
@@ -50,7 +44,7 @@ func main() {
 
 	mgr := manager.New()
 	broker := sse.NewBroker()
-	srv := server.New(mgr, store, database, projectsRoot, broker)
+	srv := server.New(mgr, database, projectsRoot, broker)
 	handler := auth.Middleware(database)(srv)
 
 	log.Printf("Listening on :%s", *port)
