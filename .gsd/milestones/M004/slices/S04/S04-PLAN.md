@@ -43,6 +43,7 @@ After this slice:
 - `go test ./...` exits 0 (T01 adds no regressions; no new unit tests required — subtask injection is internal, not easily unit-tested without a fake gsd)
 - `npm --prefix web run build` exits 0, zero warnings
 - `npm --prefix web run e2e` reports 16 passed
+- **Failure-path diagnostic**: If subtask injection fails, server stdout shows `agentSession <id>: ListChildTasks: <err> — continuing without subtask injection`; the prompt is still delivered unmodified (never blocked). Confirm by running server with a bad DB path and checking stderr.
 
 ## Observability / Diagnostics
 
@@ -58,7 +59,7 @@ After this slice:
 
 ## Tasks
 
-- [ ] **T01: Add subtask instructions injection to first agent prompt** `est:45m`
+- [x] **T01: Add subtask instructions injection to first agent prompt** `est:45m`
   - Why: R034 — gsd needs the subtask breakdown as context; happens only on the first prompt of a session
   - Files: `internal/db/tasks.go`, `internal/server/server.go`
   - Do: Add `ListChildTasks(parentID int64) ([]Task, error)` to db. Add `firstPromptSent bool` to `agentSession`. In `clientReaderGoroutine`, inside `stdinMu.Lock()`, check `type=="prompt"` and `!sess.firstPromptSent` — if so fetch children, build markdown prefix, set `firstPromptSent = true`, merge into message, then encode to stdin.

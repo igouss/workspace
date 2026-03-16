@@ -315,6 +315,30 @@ func (db *DB) GetTaskLabels(taskID int64) ([]Label, error) {
 	return labels, nil
 }
 
+// ListChildTasks returns the direct children of parentID ordered by position.
+// Returns nil, nil when there are no children — not an error.
+func (db *DB) ListChildTasks(parentID int64) ([]Task, error) {
+	rows, err := db.db.Query(
+		`SELECT id, title FROM tasks WHERE parent_id = ? ORDER BY position ASC`, parentID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("ListChildTasks: %w", err)
+	}
+	defer rows.Close()
+	var tasks []Task
+	for rows.Next() {
+		var t Task
+		if err := rows.Scan(&t.ID, &t.Title); err != nil {
+			return nil, fmt.Errorf("ListChildTasks: scan: %w", err)
+		}
+		tasks = append(tasks, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("ListChildTasks: rows: %w", err)
+	}
+	return tasks, nil
+}
+
 // CountChildren returns the number of tasks whose parent_id equals parentID.
 func (db *DB) CountChildren(parentID int64) (int, error) {
 	var count int

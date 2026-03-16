@@ -42,6 +42,7 @@ type agentSession struct {
 	// extension_ui_request tracking (D065 timeout)
 	pendingUIReqID string
 	pendingUITimer *time.Timer
+	firstPromptSent bool // guards subtask injection; read+write only inside stdinMu
 }
 
 type Server struct {
@@ -1470,6 +1471,28 @@ func (s *Server) clientReaderGoroutine(conn *websocket.Conn, sess *agentSession)
 			return
 		}
 		sess.stdinMu.Lock()
+		// On the first prompt, prepend the subtask list so gsd has the work breakdown.
+		if cmdType, _ := cmd["type"].(string); cmdType == "prompt" && !sess.firstPromptSent {
+			sess.firstPromptSent = true
+			children, err := s.db.ListChildTasks(sess.taskID)
+			if err != nil {
+				log.Printf("agentSession %d: ListChildTasks: %v — continuing without subtask injection", sess.taskID, err)
+			}
+			if len(children) > 0 {
+				var sb strings.Builder
+				sb.WriteString("## Subtasks\n\n")
+				for _, c := range children {
+					sb.WriteString("- ")
+					sb.WriteString(c.Title)
+					sb.WriteString("\n")
+				}
+				sb.WriteString("\n")
+				if msg, ok := cmd["message"].(string); ok {
+					cmd["message"] = sb.String() + msg
+				}
+				log.Printf("agentSession %d: prepended %d subtasks to first prompt", sess.taskID, len(children))
+			}
+		}
 		json.NewEncoder(sess.stdin).Encode(cmd) //nolint:errcheck
 		sess.stdinMu.Unlock()
 		// Cancel any pending D065 timer when client responds to UI request.

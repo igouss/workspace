@@ -48,6 +48,13 @@ When a user sends their first prompt to gsd for a task, the backend intercepts i
 - `cd /home/elendal/IdeaProjects/workspace/.gsd/worktrees/M004 && go test ./...` — all packages exit 0
 - Manual code review: grep `firstPromptSent` in `server.go` — both the read and write must appear between `stdinMu.Lock()` and `stdinMu.Unlock()`
 
+## Observability Impact
+
+- **Happy path**: server stdout emits `agentSession <id>: prepended <N> subtasks to first prompt` when injection fires
+- **Error path**: server stdout emits `agentSession <id>: ListChildTasks: <err> — continuing without subtask injection`; prompt is delivered unmodified — injection failure is never fatal
+- **Inspect**: `grep "prepended.*subtasks\|ListChildTasks" server.log` shows injection history; absence of the log line on a task with children indicates `firstPromptSent` was already true (second session reconnect) or `type != "prompt"`
+- **Race surface**: `firstPromptSent` is only ever touched inside `stdinMu.Lock()` — no separate mutex needed; verifiable by `grep -n firstPromptSent internal/server/server.go`
+
 ## Inputs
 
 - `internal/db/tasks.go` — existing `CountChildren(parentID int64)` at line ~319 is the pattern to follow for `ListChildTasks`
