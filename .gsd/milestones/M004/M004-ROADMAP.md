@@ -56,7 +56,7 @@ This milestone is complete only when all are true:
 - [x] **S01: WebSocket Proxy + Comments + Workflow Backend** `risk:high` `depends:[]`
   > After this: `wscat` connects to `/agent/ws?task=N`, sends `{"type":"prompt","message":"hello"}`, receives agent events streamed as JSON lines; task card auto-moves to in_progress then testing; comments appear in DB via `GET /comments`
 
-- [ ] **S02: Chat Panel + History + Rich Rendering** `risk:medium` `depends:[S01]`
+- [x] **S02: Chat Panel + History + Rich Rendering** `risk:medium` `depends:[S01]`
   > After this: Open task → Chat tab appears at bottom panel → existing comment history loads → type a message → response streams in with markdown headers, bold/italic, code blocks, and unified diff hunks properly color-coded; toggle between Chat and Terminal tabs works
 
 - [ ] **S03: Interactive Prompt Widgets** `risk:medium` `depends:[S02]`

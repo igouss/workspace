@@ -300,7 +300,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S02
 - Supporting slices: none
-- Validation: unmapped
+- Validation: validated (M004/S02 — renderDiff implemented in lib/markdown.ts; marked.use override routes diff/patch blocks through renderDiff; .diff-added/.diff-removed/.diff-hunk CSS classes applied; MessageBubble renders agent/user content via renderMarkdown(); npm run build exits 0; integrated into ChatPanel)
 - Notes: `marked` + `DOMPurify` already in package.json. Diff rendering implemented from scratch (~50 lines).
 
 ### R030 — Interactive Prompt Widgets
@@ -344,8 +344,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S02
 - Supporting slices: M004/S04
-- Validation: unmapped
-- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel.
+- Validation: validated (M004/S02 — Chat|Terminal tab bar live in App.tsx; display:none isolation preserves WS and ttyd iframe across tab switches; terminal-toggle.spec.ts E2E test passes confirming #terminal-area and #terminal-toggle remain functional; bottomPanelTab signal drives tab state)
+- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel. Drag-resize deferred to S04.
 
 ### R034 — Subtask-as-Instructions Prompt Building
 - Class: primary-user-loop
@@ -421,11 +421,11 @@ This file is the explicit capability and coverage contract for the project.
 | R026 | quality-attribute | active | M003/S02 | none | validated (M003/S02) |
 | R027 | primary-user-loop | active | M004/S01 | M004/S02, S03 | validated (M004/S01) |
 | R028 | continuity | active | M004/S01 | M004/S02 | validated (M004/S01) |
-| R029 | primary-user-loop | active | M004/S02 | none | unmapped |
+| R029 | primary-user-loop | active | M004/S02 | none | validated (M004/S02) |
 | R030 | primary-user-loop | active | M004/S03 | M004/S01 | unmapped |
 | R031 | differentiator | active | M004/S04 | none | unmapped |
 | R032 | primary-user-loop | active | M004/S01 | none | validated (M004/S01) |
-| R033 | primary-user-loop | active | M004/S02 | M004/S04 | unmapped |
+| R033 | primary-user-loop | active | M004/S02 | M004/S04 | validated (M004/S02) |
 | R034 | primary-user-loop | active | M004/S04 | M004/S01 | unmapped |
 | R035 | primary-user-loop | active | M004/S01 | M004/S02 | validated (M004/S01) |
 | R018 | differentiator | deferred | none | none | unmapped |
@@ -437,5 +437,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 31
 - Mapped to slices: 31
-- Validated: 26 (R001–R017, R022–R028, R032, R035)
+- Validated: 28 (R001–R017, R022–R029, R032, R033, R035)
 - Unmapped active requirements: 0

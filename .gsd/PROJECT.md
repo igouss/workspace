@@ -112,3 +112,4 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active r
   - [x] S04: Modals, SSE, Drag-Drop, Terminal — complete (TaskModal, LabelManager, SubtaskPanel, AgentPanel, useSSE, useDragDrop, QuakeTerminal, GSDPanel, GSDViewer, lib/markdown.ts; all 16 E2E tests pass green)
 - [ ] M004: Agent Chat Interface & Kanban Workflow Integration — bidirectional GSD chat panel, persistent comment history, interactive prompt widgets, image paste, diff rendering, kanban workflow automation
   - [x] S01: WebSocket Proxy + Comments + Workflow Backend — complete (agentSession WS proxy, task_comments table, GET/POST /comments REST, agent_start→in_progress, agent_end→testing; 13 tests pass, 16/16 E2E green)
+  - [x] S02: Chat Panel + History + Rich Rendering — complete (useAgentWS hook, ChatPanel with MessageBubble/ChatInput, display:none tab isolation, renderDiff with marked override, AgentPanel removed; 16/16 E2E green)
