@@ -1,4 +1,4 @@
-import type { Project, Session, Task, TaskStatus, Label, User, GSDStructure, TreeNode } from './types';
+import type { Project, Session, Task, TaskStatus, Label, User, GSDStructure, TreeNode, Comment } from './types';
 
 const BASE = '/workspace/api';
 
@@ -124,6 +124,26 @@ export function getGSDFile(project: string, path: string): Promise<string> {
       if (!r.ok) throw new Error(`${r.status}`);
       return r.json().then((d: { path: string; content: string }) => d.content);
     });
+}
+
+export function getComments(project: string, taskId: number): Promise<Comment[]> {
+  return req<Comment[]>(`${BASE}/projects/${encodeURIComponent(project)}/tasks/${taskId}/comments`);
+}
+
+export function postComment(
+  project: string,
+  taskId: number,
+  body: string,
+  commentType: 'user' | 'agent' | 'tool'
+): Promise<Comment> {
+  return req<Comment>(
+    `${BASE}/projects/${encodeURIComponent(project)}/tasks/${taskId}/comments`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body, comment_type: commentType }),
+    }
+  );
 }
 
 export function startAgent(project: string, taskId: number): Promise<void> {
