@@ -66,7 +66,7 @@ After this slice:
   - Verify: `go test ./...` exits 0
   - Done when: `go test ./...` passes; code review confirms check+set is inside `stdinMu`
 
-- [ ] **T02: Image paste in ChatInput — thumbnail strip + ImageContent type** `est:45m`
+- [x] **T02: Image paste in ChatInput — thumbnail strip + ImageContent type** `est:45m`
   - Why: R031 — paste a screenshot → agent sees the image
   - Files: `web/src/types.ts`, `web/src/components/ChatPanel.tsx`, `web/src/components/ChatPanel.css`
   - Do: Add `ImageContent` interface + update `RpcCommand` prompt type. Add `images` local signal to `ChatInput`. Wire `onPaste` on the textarea — for each image clipboard item, read as Blob → FileReader → strip `data:...;base64,` prefix → append to signal. Show thumbnail strip with remove buttons above the textarea. On send, pass `images` array; clear signal after send.

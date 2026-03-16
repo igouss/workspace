@@ -131,6 +131,13 @@ When the user pastes an image into the chat textarea, it appears as a thumbnail 
 - [ ] Images cleared from signal after send
 - [ ] `npm --prefix web run build` exits 0, zero warnings
 
+## Observability Impact
+
+- **Inspect at runtime**: Browser DevTools → Network tab → WS filter → find the outgoing frame on send — the `images` key will be present in the JSON payload with an array of base64 objects when images were pasted.
+- **Failure state**: If `FileReader.onload` never fires (e.g., browser security restriction), `imagesRef.current.value` stays empty and send proceeds with text only — degraded but not broken. No visible error.
+- **Diagnostic command**: In browser console after pasting: `document.querySelector('.chat-image-preview')` — should be non-null. If null with images pasted, the signal didn't trigger a re-render (check D072 pattern, signal must be `.value` not direct assignment).
+- **Type safety check**: TypeScript compiler rejects `images?: unknown[]` at all call sites once `ImageContent[]` is in place — build failure is the observable failure mode.
+
 ## Verification
 
 - `cd /home/elendal/IdeaProjects/workspace/.gsd/worktrees/M004 && npm --prefix web run build` exits 0, zero ESLint warnings

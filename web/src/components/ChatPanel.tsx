@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'preact/hooks';
-import { useSignal } from '@preact/signals';
+import { useSignal, signal } from '@preact/signals';
 import { useAgentWS } from '../hooks/useAgentWS';
 import { activeChatTask, activeProject, agentRunning } from '../state';
 import { postComment } from '../api';
 import { renderMarkdown } from '../lib/markdown';
-import type { Task, RpcExtensionUIRequest, RpcCommand } from '../types';
+import type { Task, RpcExtensionUIRequest, RpcCommand, ImageContent } from '../types';
 import './ChatPanel.css';
 
 // ── MessageBubble ─────────────────────────────────────────────────────────────
@@ -41,21 +41,24 @@ function MessageBubble({ role, content, pending }: BubbleProps) {
 interface ChatInputProps {
   isRunning: boolean;
   blocked?: boolean;
-  onSend: (text: string) => void;
+  onSend: (text: string, images?: ImageContent[]) => void;
   onAbort: () => void;
 }
 
 function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const imagesRef = useRef(signal<ImageContent[]>([]));
 
   function handleSend() {
     const el = textareaRef.current;
     if (!el) return;
     const text = el.value.trim();
-    if (!text) return;
+    if (!text && imagesRef.current.value.length === 0) return;
     el.value = '';
     el.style.height = 'auto';
-    onSend(text);
+    const imgs = imagesRef.current.value;
+    imagesRef.current.value = [];
+    onSend(text, imgs.length > 0 ? imgs : undefined);
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -72,8 +75,41 @@ function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
     el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }
 
+  function handlePaste(e: ClipboardEvent) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (!item.type.startsWith('image/')) continue;
+      e.preventDefault();
+      const blob = item.getAsFile();
+      if (!blob) continue;
+      const mediaType = item.type;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result as string;
+        const data = dataUrl.split(',')[1];
+        const img: ImageContent = { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+        imagesRef.current.value = [...imagesRef.current.value, img];
+      };
+      reader.readAsDataURL(blob);
+    }
+  }
+
   return (
     <div class="chat-input-bar">
+      {imagesRef.current.value.length > 0 && (
+        <div class="chat-image-preview">
+          {imagesRef.current.value.map((img, idx) => (
+            <div class="chat-image-thumb" key={idx}>
+              <img src={`data:${img.source.media_type};base64,${img.source.data}`} alt="paste" />
+              <button class="chat-image-remove" type="button" onClick={() => {
+                imagesRef.current.value = imagesRef.current.value.filter((_, i) => i !== idx);
+              }}>×</button>
+            </div>
+          ))}
+        </div>
+      )}
       <textarea
         ref={textareaRef}
         class="chat-input-textarea"
@@ -82,6 +118,7 @@ function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
         disabled={isRunning || !!blocked}
         onKeyDown={handleKeyDown}
         onInput={handleInput}
+        onPaste={handlePaste}
       />
       <div class="chat-input-actions">
         {isRunning
@@ -274,7 +311,7 @@ function ChatPanelInner({ task, project }: InnerProps) {
     sentinelRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.value, pendingDelta.value]);
 
-  function handleSend(text: string) {
+  function handleSend(text: string, images?: ImageContent[]) {
     // Optimistic user bubble
     const userMsg = {
       id: `opt-${Date.now()}`,
@@ -285,7 +322,7 @@ function ChatPanelInner({ task, project }: InnerProps) {
     messages.value = [...messages.value, userMsg];
 
     // Send over WS
-    send({ type: 'prompt', message: text });
+    send({ type: 'prompt', message: text, ...(images && images.length > 0 ? { images } : {}) });
 
     // Persist to DB (fire-and-forget)
     postComment(project, task.id, text, 'user').catch(() => {

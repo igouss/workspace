@@ -106,8 +106,18 @@ export type AgentEvent =
   | { type: 'tool_execution_end'; toolName: string; isError: boolean }
   | RpcExtensionUIRequest;
 
+// ImageContent — base64-encoded image for inclusion in prompt commands
+export interface ImageContent {
+  type: 'image';
+  source: {
+    type: 'base64';
+    media_type: string;
+    data: string; // raw base64, no data: URI prefix
+  };
+}
+
 // RpcCommand — commands sent from the frontend to the server over WS
 export type RpcCommand =
-  | { type: 'prompt'; message: string; images?: unknown[] }
+  | { type: 'prompt'; message: string; images?: ImageContent[] }
   | { type: 'abort' }
   | { type: 'extension_ui_response'; id: string; value?: string; values?: string[]; confirmed?: boolean; cancelled?: boolean };
