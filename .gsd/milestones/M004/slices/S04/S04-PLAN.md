@@ -73,7 +73,7 @@ After this slice:
   - Verify: `npm --prefix web run build` exits 0, zero warnings
   - Done when: Build passes; thumbnail strip and paste handler present in component
 
-- [ ] **T03: Drag-resize handle + final E2E gate** `est:30m`
+- [x] **T03: Drag-resize handle + final E2E gate** `est:30m`
   - Why: R033 — panel height must be user-adjustable; also the final verification gate for the full slice
   - Files: `web/src/state.ts`, `web/src/components/App.tsx`, `web/src/components/App.css`
   - Do: Add `bottomPanelHeight = signal<number>(300)` to `state.ts`. Add `<div class="panel-resize-handle">` in App.tsx between `#kanban-area` and `#bottom-panel`. Wire `onMouseDown` → add `mousemove`/`mouseup` listeners on `document` → update `bottomPanelHeight.value` on move → remove listeners on mouseup. Apply `style={{ height: `${bottomPanelHeight.value}px` }}` to `#bottom-panel`. In App.css: add `.panel-resize-handle` styles; remove `max-height: 400px` from `#panel-chat-wrap`.

@@ -17,6 +17,8 @@ export const agentRunning = signal<Set<number>>(new Set<number>());
 export const activeChatTask = signal<Task | null>(null);
 // bottomPanelTab: which tab is active in the bottom panel
 export const bottomPanelTab = signal<'chat' | 'terminal'>('terminal');
+// bottomPanelHeight: height in px of the bottom panel, driven by drag-resize handle
+export const bottomPanelHeight = signal<number>(300);
 
 // ── Module-level signals ──────────────────────────────────────────────────────
 

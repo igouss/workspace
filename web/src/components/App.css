@@ -40,12 +40,27 @@
   font-weight: 600;
 }
 
+/* Drag-resize handle between kanban area and bottom panel */
+.panel-resize-handle {
+  height: 4px;
+  background: var(--border, #333);
+  cursor: ns-resize;
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.panel-resize-handle:hover {
+  background: var(--accent, #7aa2f7);
+}
+
 /* Chat wrapper: fill available space, flex column for ChatPanel */
 #panel-chat-wrap {
   display: flex;
   flex-direction: column;
-  min-height: 200px;
-  max-height: 400px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* Terminal wrapper */
