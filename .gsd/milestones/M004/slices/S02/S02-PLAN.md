@@ -60,6 +60,13 @@ curl -sf http://localhost:7691/workspace/api/projects/workspace/tasks/1/comments
 # 4. Force a bad project name and confirm getComments() failure is swallowed silently
 #    (no unhandled rejection in console; messages.value starts as empty array)
 
+# Failure-path diagnostic: TabPanel isolation check
+# If the terminal breaks after adding the Chat tab, verify display:none is used (not conditional render):
+# In DevTools → Elements: #panel-terminal-wrap must exist in DOM even when Chat tab is active.
+# Conditional render would unmount ttyd iframe (losing session); display:none preserves it.
+# Check: document.getElementById('panel-terminal-wrap').style.display → '' (visible) or 'none' (hidden)
+# The WS connection inside ChatPanel is similarly preserved when Terminal tab is active.
+
 # Browser smoke (manual — against live server on :7691):
 # 1. npm --prefix web run build && go run . -port 7691
 # 2. Open task → Chat tab visible at bottom panel
@@ -104,7 +111,7 @@ curl -sf http://localhost:7691/workspace/api/projects/workspace/tasks/1/comments
   - Verify: `npm run build` exits 0; in browser: ChatPanel renders empty state when no task selected, messages display with correct bubble styles
   - Done when: ChatPanel builds clean; markdown renders in agent bubbles; diff CSS classes apply to renderDiff output; user and agent messages visually distinct
 
-- [ ] **T04: Bottom panel wiring, TaskModal cleanup, and E2E regression** `est:1h`
+- [x] **T04: Bottom panel wiring, TaskModal cleanup, and E2E regression** `est:1h`
   - Why: Integrates ChatPanel into the live App, removes the dead AgentPanel, and proves the 16 E2E tests remain green after layout restructure.
   - Files: `web/src/components/App.tsx`, `web/src/components/App.css`, `web/src/components/TaskModal.tsx`, `web/src/state.ts`, `web/src/hooks/useSSE.ts`, `web/src/components/AgentPanel.tsx` (delete), `web/src/components/AgentPanel.css` (delete)
   - Do: In App.tsx: import `ChatPanel`, `bottomPanelTab`, `activeChatTask`; in `openModal(t)` also set `activeChatTask.value = t`; replace `<QuakeTerminal />` with `#bottom-panel` div containing `#panel-tabs` tab bar + a wrapper div (display:none when tab=terminal) containing `<ChatPanel />` + a wrapper div (display:none when tab=chat) containing `<QuakeTerminal />`. In App.css: add `#bottom-panel { display:flex; flex-direction:column; flex:1 1 40%; min-height:200px; }`, `#panel-tabs` styles, `.panel-tab` + `.panel-tab.active` styles, and `#bottom-panel #terminal-area { border-top:none }` override to prevent double border. In TaskModal.tsx: remove `AgentPanel` import and `<AgentPanel task={task} />`; add an "Open Chat ↓" button in `ticket-footer` that sets `activeChatTask.value = task` and `bottomPanelTab.value = 'chat'`. In state.ts: remove `agentLogLines` signal (no longer needed — AgentPanel is gone). In useSSE.ts: remove `agentLogLines` import and the `agent_log` event handler block. Delete AgentPanel.tsx and AgentPanel.css via `rm`. Run `npm run build` first to confirm zero warnings, then `npm run e2e` for 16/16 green.

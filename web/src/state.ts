@@ -11,9 +11,6 @@ export const gsdSelectedFile = signal<string | null>(null);
 // Wrong:  agentRunning.value.add(id)       — mutates existing Set, no re-render
 // Right:  agentRunning.value = new Set([...agentRunning.value, id])
 export const agentRunning = signal<Set<number>>(new Set<number>());
-// Wrong:  agentLogLines.value[id] = [...]  — mutates existing object, no re-render
-// Right:  agentLogLines.value = { ...agentLogLines.value, [id]: lines }
-export const agentLogLines = signal<Record<number, string[]>>({});
 
 // Chat / bottom panel state
 // activeChatTask: the task currently shown in the ChatPanel (set on card click / modal open)
