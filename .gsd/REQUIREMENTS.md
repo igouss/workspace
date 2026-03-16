@@ -311,8 +311,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S03
 - Supporting slices: M004/S01
-- Validation: unmapped
-- Notes: Covers select (multi-choice), confirm (yes/no), input (text field), editor (textarea). Timeout + cancelled:true on WS disconnect.
+- Validation: validated (M004/S03 — TestProjectTaskAgentWS_ExtensionUIRoundTrip proves full WS→stdin round-trip; PromptWidget renders 4 variants; ChatInput blocked while widget active; TypeScript discriminated union; 16/16 E2E green)
+- Notes: Covers select (multi-choice), confirm (yes/no), input (text field), editor (textarea). Timeout + cancelled:true on WS disconnect deferred to S04/later.
 
 ### R031 — Image Paste in Chat Input
 - Class: differentiator
@@ -422,7 +422,7 @@ This file is the explicit capability and coverage contract for the project.
 | R027 | primary-user-loop | active | M004/S01 | M004/S02, S03 | validated (M004/S01) |
 | R028 | continuity | active | M004/S01 | M004/S02 | validated (M004/S01) |
 | R029 | primary-user-loop | active | M004/S02 | none | validated (M004/S02) |
-| R030 | primary-user-loop | active | M004/S03 | M004/S01 | unmapped |
+| R030 | primary-user-loop | active | M004/S03 | M004/S01 | validated (M004/S03) |
 | R031 | differentiator | active | M004/S04 | none | unmapped |
 | R032 | primary-user-loop | active | M004/S01 | none | validated (M004/S01) |
 | R033 | primary-user-loop | active | M004/S02 | M004/S04 | validated (M004/S02) |
@@ -437,5 +437,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 31
 - Mapped to slices: 31
-- Validated: 28 (R001–R017, R022–R029, R032, R033, R035)
+- Validated: 29 (R001–R017, R022–R030, R032, R033, R035)
 - Unmapped active requirements: 0
