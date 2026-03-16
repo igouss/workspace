@@ -4,139 +4,131 @@
 
 ## Summary
 
-S04 is low-risk, well-understood work. Three independent features plus an E2E regression gate. The codebase from S02/S03 has all the required hooks and patterns — S04 wires them up.
+S04 is three independent frontend features plus E2E green-keeping. Zero backend changes required. All three build on patterns already established in S02/S03.
 
-**Image paste** (R031): `ChatInput` already has an `onPaste` stub site. Need to add `onPaste` handler to the `<textarea>` in `ChatInput`, extract image blobs from `ClipboardEvent.clipboardData.items`, convert to base64 data URIs, hold them in a local signal, display thumbnail previews, and attach them as `images: [{type:'image', source:{type:'base64', media_type, data}}]` to the next `{type:'prompt', message, images}` WS send. The `RpcCommand` `prompt` type in `types.ts` already has `images?: unknown[]` — just needs to be typed properly.
+**Image paste (R031):** Add `onPaste` to the `ChatInput` textarea. Extract image blobs from `ClipboardEvent.clipboardData.items`, read as base64 data URIs via `FileReader`, stash in a local `useSignal`, render a thumbnail strip, and include as `images: ImageContent[]` on the next send. The Go WS proxy in `clientReaderGoroutine` already forwards the entire raw JSON map to gsd stdin — no server changes needed; images travel through transparently.
 
-**Subtask-as-instructions** (R034): Go backend change. When `handleProjectTaskAgentWS` starts a new session it currently sends no initial prompt — the first prompt comes from the frontend. The spec says subtask titles should be *prepended to the agent prompt* automatically. This means: when the Go backend receives the first `{type:"prompt", message}` from the client, it should query children of the task via `db.ListTasks` filtered by `parent_id`, build a markdown list of their titles, and prepend it to the message before forwarding to gsd stdin. Alternatively — and simpler — the frontend builds the enriched first prompt. Looking at the current flow: frontend sends `{type:"prompt", message:text}` → Go `clientReaderGoroutine` blindly forwards → gsd gets it. The cleanest approach is frontend-side: in `ChatInput.handleSend` (or the `onSend` callback in `ChatPanelInner`), before the WS send, fetch subtasks and prepend them to the message text for the **first** message only (when `messages.value.length === 0`). This avoids a new Go DB query path in the hot reader goroutine. However, the Go-side approach is more robust (works regardless of which client sends the first message). Given the requirement says "when building the initial prompt for a task", Go-side is correct. We need a `db.ListChildren` function (query `SELECT ... FROM tasks WHERE parent_id = ? ORDER BY position`).
+**Subtask instructions (R034):** In `ChatPanelInner.handleSend`, on the first user send, prepend the task title, description, and subtask list as a markdown block before the user's message. Subtasks come from `tasks.value` (already loaded in state.ts) filtered by `parent_id === task.id`. Track whether the first send has occurred via a `useRef<boolean>`. Pure frontend — no new DB queries.
 
-**Panel drag-resize** (R033 deferred from S02): S02 left panel height as CSS flex with no user control. S04 adds a drag handle. Pattern: `QuakeTerminal.tsx` has `expanded/collapsed/maximized` state — the resize handle is different (height adjustment, not collapse). Need a `usePanelResize` hook that attaches `mousedown` to a drag handle div, tracks `mousemove` deltas on `document`, and updates a CSS height variable on the `#bottom-panel` element. The hook should persist height in `localStorage` for survival across reloads. This is pure frontend CSS/event work, ~40 lines.
-
-**E2E green gate**: All 16 existing tests must remain green. S04 changes are additive — no existing component interfaces change. Risk is near-zero.
+**Panel drag-resize (R033 deferred):** Add a `usePanelResize` hook (~30 lines) that attaches `mousedown` to a drag handle `div` at the top edge of `#bottom-panel`, tracks `mousemove` on `document`, updates panel height via a signal. Wire into `App.tsx` — the handle sits at the top of `#bottom-panel`, above the tab bar. The current hardcoded `min-height: 200px; max-height: 400px` on `#panel-chat-wrap` gets replaced with a dynamic inline style from the signal.
 
 ## Recommendation
 
-Split into 3 independent tasks:
-
-1. **T01 — Go: ListChildren + subtask prompt enrichment** (backend only, no frontend changes)
-2. **T02 — Frontend: image paste in ChatInput** (ChatInput + types.ts changes only)
-3. **T03 — Frontend: panel drag-resize handle** (App.tsx + App.css + new usePanelResize hook)
-4. **T04 — Verification gate**: `npm run build && go test ./... && npm run e2e` all green
-
-T01 and T02/T03 are independent. T04 depends on all.
-
-Build Go first (T01) since it introduces the only new DB function — riskiest of the three even though it's small. T02 and T03 can be done in parallel.
+Build all three in `ChatPanel.tsx` and `App.tsx` only. No new files required except possibly `web/src/hooks/usePanelResize.ts`. Keep the hook small and inlined in App.tsx if it's ≤30 lines — don't add files for trivialities.
 
 ## Implementation Landscape
 
 ### Key Files
 
-- `web/src/components/ChatPanel.tsx` — `ChatInput` component; add `onPaste` to `<textarea>`, thumbnail preview area, pass images to `onSend`; `ChatPanelInner.handleSend` attaches images to `{type:'prompt', message, images}`
-- `web/src/types.ts` — `RpcCommand` prompt variant has `images?: unknown[]`; change to `images?: ImageContent[]` where `ImageContent = {type:'image', source:{type:'base64', media_type:string, data:string}}`
-- `web/src/components/App.tsx` — add drag-resize handle div between `#panel-tabs` and the panel content wrappers; call `usePanelResize`
-- `web/src/components/App.css` — add `#panel-resize-handle` styles (height: 4px, cursor: ns-resize, background: var(--border)), update `#panel-chat-wrap` / `#panel-terminal-wrap` to respect a CSS variable `--panel-height`
-- `web/src/hooks/usePanelResize.ts` — **new**: `mousedown` → `mousemove` on document, updates CSS variable; persists to `localStorage`
-- `internal/db/tasks.go` — add `ListChildren(parentID, projectID int64) ([]Task, error)` — `SELECT ... FROM tasks WHERE parent_id = ? AND project_id = ? ORDER BY position`
-- `internal/server/server.go` — in `clientReaderGoroutine` (or a new helper): on first `{type:"prompt"}` from a new session, fetch children, prepend subtask list to `message` field before writing to stdin. Track "first prompt sent" with a `sync/atomic` bool on `agentSession`.
+- `web/src/components/ChatPanel.tsx` — `ChatInput` gets `onPaste`, `images` signal, thumbnail preview; `ChatPanelInner.handleSend` gets subtask prepend logic; `onSend` callback signature changes to `(text: string, images?: ImageContent[]) => void`
+- `web/src/types.ts` — Add `ImageContent` type; update `RpcCommand` `prompt` variant to use typed `images?: ImageContent[]` instead of `unknown[]`
+- `web/src/state.ts` — `tasks.value` already available; no changes needed
+- `web/src/components/App.tsx` — Add drag handle `div` at top of `#bottom-panel`; wire `usePanelResize`; apply dynamic height to `#bottom-panel`
+- `web/src/components/App.css` — Add `.panel-resize-handle` styles (cursor: ns-resize, height: 4px, etc.); remove `min-height`/`max-height` from `#panel-chat-wrap` (controlled dynamically)
+- `web/src/hooks/usePanelResize.ts` — **new** (or inline in App.tsx if small): `mousedown` → `document.mousemove` → signal update → cleanup
 
-### Specific Go change — subtask prompt enrichment
+### Critical Details
 
-`agentSession` struct needs:
-```go
-firstPromptSent int32 // atomic: 0=not sent, 1=sent
-```
-
-In `clientReaderGoroutine`, when `cmd["type"] == "prompt"` AND `atomic.CompareAndSwap(&sess.firstPromptSent, 0, 1)` succeeds:
-1. Call `s.db.ListChildren(sess.taskID, sess.projID)`
-2. If any children: build `\n\n## Subtasks\n\n- Title1\n- Title2\n...`
-3. Append to `cmd["message"]` string
-4. Write modified cmd to stdin (not the original)
-
-This is fully backward-compatible — if no children, the message passes through unchanged.
-
-### ChatInput image paste — specific changes
-
-```tsx
-// In ChatInput, add:
-const pastedImages = useSignal<{dataUrl: string; mediaType: string; data: string}[]>([]);
-
+**Image paste flow:**
+```typescript
+// In ChatInput, on the textarea:
 function handlePaste(e: ClipboardEvent) {
-  const items = Array.from(e.clipboardData?.items ?? []);
-  for (const item of items) {
-    if (!item.type.startsWith('image/')) continue;
-    e.preventDefault();
-    const blob = item.getAsFile();
-    if (!blob) continue;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      // dataUrl = "data:image/png;base64,<data>"
-      const [meta, data] = dataUrl.split(',');
-      const mediaType = meta.replace('data:', '').replace(';base64', '');
-      pastedImages.value = [...pastedImages.value, { dataUrl, mediaType, data }];
-    };
-    reader.readAsDataURL(blob);
+  for (const item of Array.from(e.clipboardData?.items ?? [])) {
+    if (item.type.startsWith('image/')) {
+      const file = item.getAsFile();
+      if (!file) continue;
+      const reader = new FileReader();
+      reader.onload = () => {
+        pendingImages.value = [...pendingImages.value, {
+          type: 'image',
+          source: { type: 'base64', media_type: item.type, data: (reader.result as string).split(',')[1] }
+        }];
+      };
+      reader.readAsDataURL(file);
+    }
   }
 }
 ```
 
-Thumbnails rendered as small `<img>` elements with a remove button above the textarea. On send, convert to `ImageContent[]` format and pass to `onSend`. Clear `pastedImages` after send.
-
-`ChatInput` interface change: `onSend: (text: string, images?: ImageContent[]) => void` — `ChatPanelInner.handleSend` passes them through to `send({type:'prompt', message:text, images})`.
-
-### usePanelResize hook
-
-```ts
-// Attach mousedown to the handle → track mousemove on document
-// Store target height in localStorage('panel-height', 300)
-// Apply via el.style.setProperty('--panel-height', height + 'px')
-// Min height: 100px, max: 80% of viewport
+`ImageContent` type to add to `types.ts`:
+```typescript
+export interface ImageContent {
+  type: 'image';
+  source: { type: 'base64'; media_type: string; data: string };
+}
 ```
 
-Apply to `#bottom-panel` element. `App.css` changes `#panel-chat-wrap` and `#panel-terminal-wrap` min/max-height to `height: var(--panel-height, 300px)`.
+Update `RpcCommand` prompt variant: `images?: ImageContent[]`
+
+**Subtask prepend flow:**
+```typescript
+// In ChatPanelInner
+import { tasks } from '../state';
+const firstSendDone = useRef(false);
+
+function handleSend(text: string, images?: ImageContent[]) {
+  let message = text;
+  if (!firstSendDone.current) {
+    firstSendDone.current = true;
+    const subtasks = tasks.value.filter(t => t.parent_id === task.id);
+    if (subtasks.length > 0) {
+      const subtaskList = subtasks.map((s, i) => `${i + 1}. ${s.title}`).join('\n');
+      message = `**Task #${task.id}: ${task.title}**\n${task.description ? task.description + '\n' : ''}\n**Subtasks:**\n${subtaskList}\n\n---\n\n${text}`;
+    }
+  }
+  send({ type: 'prompt', message, images });
+  // ... postComment, optimistic bubble unchanged
+}
+```
+
+**Panel drag-resize:**
+```typescript
+// usePanelResize hook
+export function usePanelResize(defaultHeight: number) {
+  const height = useSignal(defaultHeight);
+  function onMouseDown(e: MouseEvent) {
+    const startY = e.clientY;
+    const startH = height.value;
+    function onMove(ev: MouseEvent) { height.value = Math.max(100, startH - (ev.clientY - startY)); }
+    function onUp() { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); }
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    e.preventDefault();
+  }
+  return { height, dragHandleProps: { onMouseDown } };
+}
+```
+
+`#bottom-panel` in App.tsx gets `style={{ height: `${height.value}px` }}` and `flex: '0 0 auto'`. The drag handle div sits above `#panel-tabs` inside `#bottom-panel`.
 
 ### Build Order
 
-1. `internal/db/tasks.go` — add `ListChildren`
-2. `internal/server/server.go` — add `firstPromptSent` to `agentSession`, modify `clientReaderGoroutine`
-3. `web/src/types.ts` — add `ImageContent` type, update `RpcCommand`
-4. `web/src/components/ChatPanel.tsx` — image paste in `ChatInput`, thumbnail preview
-5. `web/src/hooks/usePanelResize.ts` — new hook
-6. `web/src/components/App.tsx` + `App.css` — wire resize handle
+1. **T01 — Image paste**: `types.ts` (add `ImageContent`, update `RpcCommand`), `ChatPanel.tsx` (`ChatInput` paste handler, images signal, thumbnail preview, onSend signature update)
+2. **T02 — Subtask instructions**: `ChatPanel.tsx` only (`ChatPanelInner.handleSend` prepend logic, import `tasks` from state)
+3. **T03 — Drag-resize + polish**: `usePanelResize.ts` (new hook), `App.tsx` (drag handle wiring), `App.css` (handle styles, dynamic height)
+4. **Verify**: `npm run build` (0 warnings), `go test ./...` (no Go changes, should pass), `npm run e2e` (16/16)
 
-Steps 1+2 are independent from 3+4+5+6. All must complete before T04 verification.
+T01 and T02 both touch `ChatPanel.tsx` — sequence them; T03 is independent.
 
 ### Verification Approach
 
 ```bash
-# T01 — Go unit test for ListChildren
-go test ./internal/db/... -run TestListChildren
-# Full Go suite
-go test ./...
-
-# T02/T03 — Build gate (lint + type check)
-cd web && npm run build
-
-# T04 — Full E2E
-npm run e2e   # must see 16 passed
+cd web && npm run build   # 0 warnings, 0 errors — checks TypeScript types + ESLint
+go test ./...             # no Go changes, all cached passes fine
+npm run e2e               # 16/16 — terminal-toggle.spec.ts unaffected (checks #terminal-area, not panel height)
 ```
 
-Manual verification for image paste (not automatable via Playwright easily):
-- Open browser DevTools → Network → WS → send a pasted image → confirm `images` array appears in the prompt frame
-
-Manual verification for drag-resize:
-- Drag the handle → panel height changes → reload → height persists (localStorage)
-
-## Constraints
-
-- `useSignal` (not `useRef(signal(...))`) is correct for `pastedImages` in `ChatInput` — it's a short-lived component that remounts per task change. Same reasoning as D076 for `PromptWidget`.
-- `FileReader.readAsDataURL` is async — paste handler must not block; images appear after the callback fires
-- `clientReaderGoroutine` runs in a goroutine per-client; `atomic.CompareAndSwap` on `firstPromptSent` is the correct synchronization primitive (not a mutex) because we only care about "exactly once"
-- E2E tests do not cover chat/image/resize; they cover the 16 existing paths — just don't break them
+Manual smoke:
+- Paste an image → thumbnail appears in ChatInput → send → network WS frame shows `images` array with base64 data
+- Task with subtasks → send first message → WS frame shows prepended subtask context in `message` field
+- Drag handle → bottom panel resizes → chat and terminal both respect new height
 
 ## Common Pitfalls
 
-- **`pastedImages` not cleared after send** — images would attach to every subsequent message. Clear `pastedImages.value = []` inside `handleSend` after building the `images` array.
-- **`ListChildren` query uses `project_id` guard** — must scope to project, not just `parent_id`, to prevent cross-project leakage. The `tasks` table has both `parent_id` and `project_id`.
-- **`--panel-height` CSS variable on wrong element** — must be set on `#bottom-panel` (the flex container), not on individual wrappers; both wrappers should reference it.
-- **Panel height initial value** — `#panel-chat-wrap` was `min-height:200px; max-height:400px` (hardcoded in App.css). These need to be replaced with `height: var(--panel-height, 300px)` + `overflow: hidden` so the drag handle is the sole height controller.
+- **FileReader is async**: `pendingImages` signal must be updated inside `reader.onload`, not synchronously. Clear `pendingImages.value = []` after sending, not before.
+- **`tasks.value` may be empty on first render**: If the project hasn't loaded yet, `tasks.value.filter(...)` returns `[]` and no subtask list is prepended. This is acceptable — the user can reload if needed. Do NOT add a loading guard that blocks send.
+- **Drag direction**: Bottom panel grows upward (user drags UP to increase height). `height = startH - (clientY - startY)` — subtract because clientY increases downward.
+- **terminal-toggle E2E**: The test checks `#terminal-area` class (expanded/collapsed) on `#terminal-toggle` click. The drag handle and new panel height logic must not touch `#terminal-area` or `#terminal-toggle`. They live inside `#panel-terminal-wrap` which is unaffected.
+- **useRef for firstSendDone**: Must be `useRef`, not `useState` or `useSignal` — no re-render needed, just a flag.
+- **D060 (signal mutation)**: `pendingImages.value = [...pendingImages.value, newImg]` — always replace, never `.push()`.
+- **marked.use idempotency (S02 Forward Intel)**: Don't call `marked.use` anywhere in S04; it's already set up in `lib/markdown.ts`.
