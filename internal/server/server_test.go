@@ -1647,3 +1647,197 @@ func TestProjectTaskAgentWS_MultiClient(t *testing.T) {
 		t.Errorf("conn2 did not receive agent_end; got: %v", types2)
 	}
 }
+
+// ── Comments REST tests ───────────────────────────────────────────────────────
+
+// TestProjectTaskComments_ListEmpty verifies GET /comments on a task with no
+// comments returns HTTP 200 with an empty JSON array (not null).
+func TestProjectTaskComments_ListEmpty(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	proj, err := database.FindOrCreateProject("myproj", "/tmp/myproj")
+	if err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "My task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	url := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/comments"
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET comments: got %d, want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Errorf("Content-Type: got %q, want application/json", ct)
+	}
+
+	var comments []interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&comments); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if comments == nil {
+		t.Error("expected empty array, got null")
+	}
+	if len(comments) != 0 {
+		t.Errorf("expected 0 comments, got %d", len(comments))
+	}
+}
+
+// TestProjectTaskComments_CreateAndList verifies POST creates a comment and
+// GET returns it with correct fields.
+func TestProjectTaskComments_CreateAndList(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	proj, err := database.FindOrCreateProject("myproj", "/tmp/myproj")
+	if err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "My task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	base := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/comments"
+
+	// POST a comment
+	body := strings.NewReader(`{"body":"hello world","comment_type":"user"}`)
+	req, _ := http.NewRequest(http.MethodPost, base, body)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Tailscale-User-Login", "alice@example.com")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST comments: got %d, want 201", resp.StatusCode)
+	}
+
+	var created struct {
+		ID          int64  `json:"id"`
+		TaskID      int64  `json:"task_id"`
+		Author      string `json:"author"`
+		Body        string `json:"body"`
+		CommentType string `json:"comment_type"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&created); err != nil {
+		t.Fatalf("decode POST response: %v", err)
+	}
+	if created.Body != "hello world" {
+		t.Errorf("body: got %q, want %q", created.Body, "hello world")
+	}
+	if created.CommentType != "user" {
+		t.Errorf("comment_type: got %q, want %q", created.CommentType, "user")
+	}
+	if created.Author != "alice@example.com" {
+		t.Errorf("author: got %q, want %q", created.Author, "alice@example.com")
+	}
+	if created.TaskID != task.ID {
+		t.Errorf("task_id: got %d, want %d", created.TaskID, task.ID)
+	}
+
+	// GET — verify it shows up
+	getResp, err := http.Get(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer getResp.Body.Close()
+
+	var comments []struct {
+		ID          int64  `json:"id"`
+		Body        string `json:"body"`
+		CommentType string `json:"comment_type"`
+		Author      string `json:"author"`
+	}
+	if err := json.NewDecoder(getResp.Body).Decode(&comments); err != nil {
+		t.Fatalf("decode GET response: %v", err)
+	}
+	if len(comments) != 1 {
+		t.Fatalf("expected 1 comment, got %d", len(comments))
+	}
+	if comments[0].Body != "hello world" {
+		t.Errorf("GET body: got %q, want %q", comments[0].Body, "hello world")
+	}
+	if comments[0].Author != "alice@example.com" {
+		t.Errorf("GET author: got %q, want %q", comments[0].Author, "alice@example.com")
+	}
+}
+
+// TestProjectTaskComments_Create400 verifies POST with empty body returns 400.
+func TestProjectTaskComments_Create400(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	proj, err := database.FindOrCreateProject("myproj", "/tmp/myproj")
+	if err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "My task", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	base := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/comments"
+
+	// Empty body string
+	body := strings.NewReader(`{"body":"","comment_type":"user"}`)
+	req, _ := http.NewRequest(http.MethodPost, base, body)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("POST empty body: got %d, want 400", resp.StatusCode)
+	}
+}
+
+// TestProjectTaskComments_TaskNotFound verifies GET and POST on a non-existent
+// task return 404.
+func TestProjectTaskComments_TaskNotFound(t *testing.T) {
+	ts, database := newTestServerWithDB(t)
+	defer ts.Close()
+
+	if _, err := database.FindOrCreateProject("myproj", "/tmp/myproj"); err != nil {
+		t.Fatalf("FindOrCreateProject: %v", err)
+	}
+
+	base := ts.URL + "/workspace/api/projects/myproj/tasks/9999/comments"
+
+	// GET
+	getResp, err := http.Get(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	getResp.Body.Close()
+	if getResp.StatusCode != http.StatusNotFound {
+		t.Errorf("GET missing task: got %d, want 404", getResp.StatusCode)
+	}
+
+	// POST
+	body := strings.NewReader(`{"body":"hi"}`)
+	req, _ := http.NewRequest(http.MethodPost, base, body)
+	req.Header.Set("Content-Type", "application/json")
+	postResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postResp.Body.Close()
+	if postResp.StatusCode != http.StatusNotFound {
+		t.Errorf("POST missing task: got %d, want 404", postResp.StatusCode)
+	}
+}

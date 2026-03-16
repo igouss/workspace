@@ -75,7 +75,7 @@ Go backend delivers a WebSocket endpoint that proxies bidirectionally between br
   - Verify: `go test ./internal/server/... -run TestProjectTaskAgent -v` exits 0 (new WS tests pass); `go test ./internal/server/...` full suite green
   - Done when: All WS test scenarios pass, no goroutine leaks (assert NumGoroutine stable after session end)
 
-- [ ] **T03: Comments REST endpoints + route wiring + regression** `est:45m`
+- [x] **T03: Comments REST endpoints + route wiring + regression** `est:45m`
   - Why: Closes S01 boundary contract — S02 needs GET /comments to load history and POST /comments for user-authored notes; also validates 16 E2E tests unaffected
   - Files: `internal/server/server.go`, `internal/server/server_test.go`
   - Do: Add `GET /workspace/api/projects/{name}/tasks/{id}/comments` handler — resolves project+task, calls `db.ListComments`, returns JSON array; add `POST /workspace/api/projects/{name}/tasks/{id}/comments` handler — reads `{body, comment_type}` from JSON body, calls `db.CreateComment` with author from Tailscale header, returns 201 with created comment; register both routes in `server.New()`; write table-driven tests for both routes; run `npm --prefix web run e2e` to confirm all 16 Playwright tests green

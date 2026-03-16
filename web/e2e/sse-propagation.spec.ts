@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 
 const PROJECT = 'workspace';
-const BASE_URL = 'http://localhost:7690';
 const TITLE = `e2e-sse-${Date.now()}`;
 let taskId: number | null = null;
 
@@ -15,18 +14,20 @@ test.afterEach(async ({ request }) => {
 test('task created via API appears in second browser context via SSE without reload', async ({
   browser,
   request,
+  baseURL,
 }) => {
+  const serverURL = baseURL!;
   // Two independent browser contexts — each gets its own SSE connection
-  const ctx1 = await browser.newContext({ baseURL: BASE_URL });
-  const ctx2 = await browser.newContext({ baseURL: BASE_URL });
+  const ctx1 = await browser.newContext({ baseURL: serverURL });
+  const ctx2 = await browser.newContext({ baseURL: serverURL });
 
   try {
     const page1 = await ctx1.newPage();
     const page2 = await ctx2.newPage();
 
     // Load both pages (project must be active for SSE to connect)
-    await page1.goto(`${BASE_URL}/workspace?project=${PROJECT}`);
-    await page2.goto(`${BASE_URL}/workspace?project=${PROJECT}`);
+    await page1.goto(`${serverURL}/workspace?project=${PROJECT}`);
+    await page2.goto(`${serverURL}/workspace?project=${PROJECT}`);
 
     // Wait for both pages to have loaded the task board (SSE must be connected)
     await expect(page1.locator('.kanban-col[data-status="planning"]')).toBeVisible();

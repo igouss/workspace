@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -51,9 +52,10 @@ type Server struct {
 	broker        *sse.Broker
 	agentSessions sync.Map // key: int64 taskID, value: *agentSession
 	AgentCmd      string   // default "gsd"; settable in tests
+	staticFS      fs.FS    // nil when no built assets (tests)
 }
 
-func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
+func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse.Broker, staticFS ...fs.FS) *Server {
 	s := &Server{
 		mgr:          mgr,
 		mux:          http.NewServeMux(),
@@ -61,6 +63,9 @@ func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse
 		projectsRoot: projectsRoot,
 		broker:       broker,
 		AgentCmd:     "gsd",
+	}
+	if len(staticFS) > 0 && staticFS[0] != nil {
+		s.staticFS = staticFS[0]
 	}
 	s.mux.HandleFunc("/workspace", s.handleWorkspace)
 	s.mux.HandleFunc("/workspace/", s.handleWorkspace)
@@ -98,6 +103,10 @@ func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse
 	s.mux.HandleFunc("POST /workspace/api/projects/{name}/labels", s.handleProjectLabels)
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/labels/{id}", s.handleProjectLabel)
 
+	// Comments routes
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/tasks/{id}/comments", s.handleProjectTaskCommentsList)
+	s.mux.HandleFunc("POST /workspace/api/projects/{name}/tasks/{id}/comments", s.handleProjectTaskCommentsCreate)
+
 	// GSD agent routes
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/tasks/{id}/agent/ws", s.handleProjectTaskAgentWS)
 
@@ -120,11 +129,33 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-// handleWorkspace returns 404 for unrecognised /workspace paths.
-// Static assets and SPA routing are now handled by the Vite dev server;
-// only /workspace/api/* routes are served by this binary.
+// handleWorkspace serves the pre-built SPA for /workspace and /workspace/* paths.
+// API routes registered on the mux take precedence — this handler only fires for
+// non-API paths (SPA navigation). When no built assets are present (tests), returns 404.
 func (s *Server) handleWorkspace(w http.ResponseWriter, r *http.Request) {
-	http.NotFound(w, r)
+	if s.staticFS == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	path := strings.TrimPrefix(r.URL.Path, "/workspace")
+	// Strip leading slash for FS lookup
+	fsPath := strings.TrimPrefix(path, "/")
+	if fsPath == "" {
+		// Serve index.html for both /workspace and /workspace/
+		fsPath = "index.html"
+	}
+
+	// Try the exact file first; fall back to index.html for SPA routing.
+	f, err := s.staticFS.Open(fsPath)
+	if err != nil {
+		// SPA fallback: serve index.html for all unknown paths
+		fsPath = "index.html"
+	} else {
+		f.Close()
+	}
+
+	http.ServeFileFS(w, r, s.staticFS, fsPath)
 }
 
 // handleProjectEvents handles GET /workspace/api/projects/{name}/events.
@@ -937,6 +968,116 @@ func (s *Server) handleProjectLabel(w http.ResponseWriter, r *http.Request) {
 
 	s.broker.Publish(name, sse.Event{Type: "label_deleted", Payload: map[string]any{"id": labelID}})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// ── Comments handlers ─────────────────────────────────────────────────────────
+
+// handleProjectTaskCommentsList handles GET /workspace/api/projects/{name}/tasks/{id}/comments.
+// Returns JSON array of comments for the task (empty array, never null).
+func (s *Server) handleProjectTaskCommentsList(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskCommentsList: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if _, err := s.db.GetTask(taskID, proj.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "task not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskCommentsList: GetTask %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	comments, err := s.db.ListComments(taskID)
+	if err != nil {
+		log.Printf("handleProjectTaskCommentsList: ListComments %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(comments)
+}
+
+// handleProjectTaskCommentsCreate handles POST /workspace/api/projects/{name}/tasks/{id}/comments.
+// Accepts {"body": "...", "comment_type": "user"} and returns 201 + created comment.
+func (s *Server) handleProjectTaskCommentsCreate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	idStr := r.PathValue("id")
+	taskID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		http.Error(w, "invalid task id", http.StatusBadRequest)
+		return
+	}
+
+	proj, err := s.db.FindProjectByName(name)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "project not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskCommentsCreate: FindProjectByName %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	if _, err := s.db.GetTask(taskID, proj.ID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "task not found", http.StatusNotFound)
+			return
+		}
+		log.Printf("handleProjectTaskCommentsCreate: GetTask %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	var req struct {
+		Body        string `json:"body"`
+		CommentType string `json:"comment_type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid JSON", http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.Body) == "" {
+		http.Error(w, "body required", http.StatusBadRequest)
+		return
+	}
+	if req.CommentType == "" {
+		req.CommentType = "user"
+	}
+
+	author := r.Header.Get("Tailscale-User-Login")
+	if author == "" {
+		author = "dev@local"
+	}
+
+	comment, err := s.db.CreateComment(taskID, author, "user", req.Body, req.CommentType)
+	if err != nil {
+		log.Printf("handleProjectTaskCommentsCreate: CreateComment %d: %v", taskID, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	json.NewEncoder(w).Encode(comment)
 }
 
 // ── GSD doc viewer handlers ───────────────────────────────────────────────────
