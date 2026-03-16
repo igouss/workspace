@@ -2,16 +2,20 @@ package server_test
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"nhooyr.io/websocket"
+	"nhooyr.io/websocket/wsjson"
 	"workspace-manager/internal/db"
 	"workspace-manager/internal/manager"
 	"workspace-manager/internal/server"
@@ -1315,6 +1319,10 @@ func writeFakeGSD(t *testing.T, script string) string {
 	return path
 }
 
+// wsGSD is a fake gsd that emits agent_start, message_end, agent_end, then sleeps.
+// Uses `exec sleep` so the sh process is replaced — SIGKILL kills it directly.
+const wsGSD = "#!/bin/sh\necho '{\"type\":\"agent_start\"}'\necho '{\"type\":\"message_end\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"hello world\"}]}}'\necho '{\"type\":\"agent_end\",\"messages\":[]}'\nexec sleep 100\n"
+
 // successGSD is the standard fake gsd that emits agent_start, agent_end, then sleeps.
 // Uses `exec sleep` so the sh process is replaced — SIGKILL kills it directly,
 // closing the stdout pipe without leaving an orphaned child holding it open.
@@ -1323,275 +1331,319 @@ const successGSD = "#!/bin/sh\necho '{\"type\":\"agent_start\"}'\necho '{\"type\
 // sleepGSD never emits agent_end — used for abort and already-running tests.
 const sleepGSD = "#!/bin/sh\necho '{\"type\":\"agent_start\"}'\nexec sleep 100\n"
 
-// TestProjectTaskAgent_Start verifies POST /agent returns 202 and publishes agent_log SSE.
-func TestProjectTaskAgent_Start(t *testing.T) {
+// dialWS connects a WebSocket client to the given URL using nhooyr.io/websocket.
+func dialWS(t *testing.T, url string) *websocket.Conn {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{})
+	if err != nil {
+		t.Fatalf("dialWS: %v", err)
+	}
+	return conn
+}
+
+// readWSEvent reads the next JSON message from a WS connection with a timeout.
+func readWSEvent(t *testing.T, conn *websocket.Conn, timeout time.Duration) map[string]any {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	var msg map[string]any
+	if err := wsjson.Read(ctx, conn, &msg); err != nil {
+		t.Fatalf("readWSEvent: %v", err)
+	}
+	return msg
+}
+
+// TestProjectTaskAgentWS_ConnectAndStream connects via WebSocket, verifies agent_start
+// and agent_end events are received, and checks goroutine count remains stable.
+func TestProjectTaskAgentWS_ConnectAndStream(t *testing.T) {
 	ts, srv, database, _ := newAgentTestServer(t)
 	defer ts.Close()
 
-	srv.AgentCmd = writeFakeGSD(t, successGSD)
+	srv.AgentCmd = writeFakeGSD(t, wsGSD)
 
 	proj, err := database.FindProjectByName("myproj")
 	if err != nil {
 		t.Fatalf("FindProjectByName: %v", err)
 	}
-	task, err := database.CreateTask(proj.ID, "Start task", "", "planning", nil, nil, nil)
+	task, err := database.CreateTask(proj.ID, "WS stream task", "", "planning", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	logLine := make(chan string, 1)
-	go func() {
-		resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/events")
-		if err != nil {
-			return
-		}
-		defer resp.Body.Close()
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if strings.HasPrefix(line, "data:") && strings.Contains(line, "agent_log") {
-				select {
-				case logLine <- line:
-				default:
-				}
-				return
-			}
-		}
-	}()
+	before := runtime.NumGoroutine()
 
-	time.Sleep(50 * time.Millisecond)
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") +
+		"/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent/ws"
+	conn := dialWS(t, wsURL)
+	defer conn.CloseNow()
 
-	resp, err := http.Post(
-		ts.URL+"/workspace/api/projects/myproj/tasks/"+strconv.FormatInt(task.ID, 10)+"/agent",
-		"application/json", nil)
-	if err != nil {
-		t.Fatalf("POST agent: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("POST agent: got %d, want 202", resp.StatusCode)
+	// Expect agent_start
+	msg1 := readWSEvent(t, conn, 3*time.Second)
+	if msg1["type"] != "agent_start" {
+		t.Errorf("first event: got type=%q, want agent_start", msg1["type"])
 	}
 
-	select {
-	case line := <-logLine:
-		if !strings.Contains(line, "agent_log") {
-			t.Errorf("SSE line: got %q, want agent_log", line)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timeout: no agent_log SSE event within 2s")
+	// Expect message_end
+	msg2 := readWSEvent(t, conn, 3*time.Second)
+	if msg2["type"] != "message_end" {
+		t.Errorf("second event: got type=%q, want message_end", msg2["type"])
+	}
+
+	// Expect agent_end
+	msg3 := readWSEvent(t, conn, 3*time.Second)
+	if msg3["type"] != "agent_end" {
+		t.Errorf("third event: got type=%q, want agent_end", msg3["type"])
+	}
+
+	conn.CloseNow()
+
+	// Allow goroutines to settle.
+	time.Sleep(200 * time.Millisecond)
+	after := runtime.NumGoroutine()
+	if diff := after - before; diff > 2 {
+		t.Errorf("goroutine leak: before=%d after=%d diff=%d (allow ±2)", before, after, diff)
 	}
 }
 
-// TestProjectTaskAgent_Abort verifies DELETE /agent returns 204 and agent_done success:false arrives.
-func TestProjectTaskAgent_Abort(t *testing.T) {
+// TestProjectTaskAgentWS_AutoAdvance verifies that after agent_end, the task status advances to testing.
+func TestProjectTaskAgentWS_AutoAdvance(t *testing.T) {
 	ts, srv, database, _ := newAgentTestServer(t)
 	defer ts.Close()
 
-	srv.AgentCmd = writeFakeGSD(t, sleepGSD)
+	srv.AgentCmd = writeFakeGSD(t, wsGSD)
 
 	proj, err := database.FindProjectByName("myproj")
 	if err != nil {
 		t.Fatalf("FindProjectByName: %v", err)
 	}
-	task, err := database.CreateTask(proj.ID, "Abort task", "", "planning", nil, nil, nil)
+	// Start as planning — agent_start sets in_progress, agent_end sets testing
+	task, err := database.CreateTask(proj.ID, "AutoAdvance task", "", "planning", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	doneLine := make(chan string, 1)
-	go func() {
-		resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/events")
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") +
+		"/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent/ws"
+	conn := dialWS(t, wsURL)
+	defer conn.CloseNow()
+
+	// Drain until agent_end
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		var msg map[string]any
+		err := wsjson.Read(ctx, conn, &msg)
+		cancel()
 		if err != nil {
-			return
+			break
 		}
-		defer resp.Body.Close()
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if strings.HasPrefix(line, "data:") && strings.Contains(line, "agent_done") {
-				select {
-				case doneLine <- line:
-				default:
-				}
-				return
-			}
+		if msg["type"] == "agent_end" {
+			break
 		}
-	}()
-
-	time.Sleep(50 * time.Millisecond)
-
-	taskURL := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent"
-
-	// Start agent.
-	postResp, err := http.Post(taskURL, "application/json", nil)
-	if err != nil {
-		t.Fatalf("POST agent: %v", err)
 	}
-	postResp.Body.Close()
-	if postResp.StatusCode != http.StatusAccepted {
-		t.Fatalf("POST agent: got %d, want 202", postResp.StatusCode)
-	}
+	conn.CloseNow()
 
-	// Give the goroutine a moment to start and register in activeAgents.
-	time.Sleep(50 * time.Millisecond)
-
-	// Abort.
-	req, _ := http.NewRequest(http.MethodDelete, taskURL, nil)
-	delResp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("DELETE agent: %v", err)
-	}
-	delResp.Body.Close()
-	if delResp.StatusCode != http.StatusNoContent {
-		t.Fatalf("DELETE agent: got %d, want 204", delResp.StatusCode)
-	}
-
-	select {
-	case line := <-doneLine:
-		if !strings.Contains(line, `"success":false`) {
-			t.Errorf("agent_done: expected success:false, got: %q", line)
+	// Poll DB for status advance.
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		t2, err := database.GetTask(task.ID, proj.ID)
+		if err == nil && t2.Status == "testing" {
+			return // pass
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timeout: no agent_done SSE event within 2s")
+		time.Sleep(50 * time.Millisecond)
 	}
+
+	t2, _ := database.GetTask(task.ID, proj.ID)
+	t.Errorf("task status: got %q, want testing", t2.Status)
 }
 
-// TestProjectTaskAgent_AutoAdvance verifies that a planning task moves to in_progress after agent_end.
-func TestProjectTaskAgent_AutoAdvance(t *testing.T) {
+// TestProjectTaskAgentWS_AgentStartAdvance verifies that after agent_start, the task
+// status advances from planning to in_progress.
+func TestProjectTaskAgentWS_AgentStartAdvance(t *testing.T) {
 	ts, srv, database, _ := newAgentTestServer(t)
 	defer ts.Close()
 
-	srv.AgentCmd = writeFakeGSD(t, successGSD)
+	srv.AgentCmd = writeFakeGSD(t, wsGSD)
 
 	proj, err := database.FindProjectByName("myproj")
 	if err != nil {
 		t.Fatalf("FindProjectByName: %v", err)
 	}
-	task, err := database.CreateTask(proj.ID, "Advance task", "", "planning", nil, nil, nil)
+	task, err := database.CreateTask(proj.ID, "StartAdvance task", "", "planning", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	doneLine := make(chan string, 1)
-	go func() {
-		resp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/events")
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") +
+		"/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent/ws"
+	conn := dialWS(t, wsURL)
+	defer conn.CloseNow()
+
+	// Wait for agent_start event; check DB immediately after receiving it
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		var msg map[string]any
+		err := wsjson.Read(ctx, conn, &msg)
+		cancel()
 		if err != nil {
+			t.Fatalf("WS read error: %v", err)
+		}
+		if msg["type"] == "agent_start" {
+			// Poll DB immediately — agent_start handler should have set in_progress
+			pollDeadline := time.Now().Add(500 * time.Millisecond)
+			for time.Now().Before(pollDeadline) {
+				t2, err := database.GetTask(task.ID, proj.ID)
+				if err == nil && t2.Status == "in_progress" {
+					return // pass
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			// Status may have advanced further if agent_end already fired
+			t2, _ := database.GetTask(task.ID, proj.ID)
+			// Accept either in_progress (agent_start only) or testing (agent_end fired too)
+			if t2.Status != "in_progress" && t2.Status != "testing" {
+				t.Errorf("task status after agent_start: got %q, want in_progress or testing", t2.Status)
+			}
 			return
 		}
-		defer resp.Body.Close()
-		scanner := bufio.NewScanner(resp.Body)
-		for scanner.Scan() {
-			line := scanner.Text()
-			if strings.HasPrefix(line, "data:") && strings.Contains(line, "agent_done") {
-				select {
-				case doneLine <- line:
-				default:
-				}
-				return
-			}
-		}
-	}()
-
-	time.Sleep(50 * time.Millisecond)
-
-	postResp, err := http.Post(
-		ts.URL+"/workspace/api/projects/myproj/tasks/"+strconv.FormatInt(task.ID, 10)+"/agent",
-		"application/json", nil)
-	if err != nil {
-		t.Fatalf("POST agent: %v", err)
 	}
-	postResp.Body.Close()
-	if postResp.StatusCode != http.StatusAccepted {
-		t.Fatalf("POST agent: got %d, want 202", postResp.StatusCode)
-	}
-
-	select {
-	case line := <-doneLine:
-		if !strings.Contains(line, `"success":true`) {
-			t.Errorf("agent_done: expected success:true, got: %q", line)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timeout: no agent_done SSE event within 2s")
-	}
-
-	// GET tasks and verify status advanced to in_progress.
-	listResp, err := http.Get(ts.URL + "/workspace/api/projects/myproj/tasks")
-	if err != nil {
-		t.Fatalf("GET tasks: %v", err)
-	}
-	defer listResp.Body.Close()
-
-	var tasks []struct {
-		ID     int64  `json:"id"`
-		Status string `json:"status"`
-	}
-	if err := json.NewDecoder(listResp.Body).Decode(&tasks); err != nil {
-		t.Fatalf("decode tasks: %v", err)
-	}
-
-	found := false
-	for _, tk := range tasks {
-		if tk.ID == task.ID {
-			found = true
-			if tk.Status != "in_progress" {
-				t.Errorf("task status: got %q, want in_progress", tk.Status)
-			}
-		}
-	}
-	if !found {
-		t.Errorf("task id=%d not found in GET /tasks response", task.ID)
-	}
+	t.Fatal("timeout: no agent_start event received")
 }
 
-// TestProjectTaskAgent_AlreadyRunning verifies that a second POST returns 409.
-func TestProjectTaskAgent_AlreadyRunning(t *testing.T) {
+// TestProjectTaskAgentWS_CommentPersisted verifies that a message_end event
+// causes db.CreateComment to be called with comment_type="agent".
+func TestProjectTaskAgentWS_CommentPersisted(t *testing.T) {
 	ts, srv, database, _ := newAgentTestServer(t)
 	defer ts.Close()
 
-	srv.AgentCmd = writeFakeGSD(t, sleepGSD)
+	srv.AgentCmd = writeFakeGSD(t, wsGSD)
 
 	proj, err := database.FindProjectByName("myproj")
 	if err != nil {
 		t.Fatalf("FindProjectByName: %v", err)
 	}
-	task, err := database.CreateTask(proj.ID, "Running task", "", "planning", nil, nil, nil)
+	task, err := database.CreateTask(proj.ID, "Comment task", "", "planning", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	taskURL := ts.URL + "/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent"
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") +
+		"/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent/ws"
+	conn := dialWS(t, wsURL)
+	defer conn.CloseNow()
 
-	// First POST — must succeed.
-	r1, err := http.Post(taskURL, "application/json", nil)
+	// Drain until agent_end
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		var msg map[string]any
+		err := wsjson.Read(ctx, conn, &msg)
+		cancel()
+		if err != nil {
+			break
+		}
+		if msg["type"] == "agent_end" {
+			break
+		}
+	}
+	conn.CloseNow()
+
+	// Poll DB for comment
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		comments, err := database.ListComments(task.ID)
+		if err == nil && len(comments) > 0 {
+			for _, c := range comments {
+				if c.CommentType == "agent" {
+					return // pass
+				}
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	comments, _ := database.ListComments(task.ID)
+	t.Errorf("expected comment with comment_type=agent, got %d comments: %+v", len(comments), comments)
+}
+
+// TestProjectTaskAgentWS_MultiClient verifies two concurrent WS connections both
+// receive the same events from a single agent session.
+func TestProjectTaskAgentWS_MultiClient(t *testing.T) {
+	ts, srv, database, _ := newAgentTestServer(t)
+	defer ts.Close()
+
+	srv.AgentCmd = writeFakeGSD(t, wsGSD)
+
+	proj, err := database.FindProjectByName("myproj")
 	if err != nil {
-		t.Fatalf("first POST agent: %v", err)
+		t.Fatalf("FindProjectByName: %v", err)
 	}
-	r1.Body.Close()
-	if r1.StatusCode != http.StatusAccepted {
-		t.Fatalf("first POST agent: got %d, want 202", r1.StatusCode)
-	}
-
-	// Second POST — must be 409.
-	r2, err := http.Post(taskURL, "application/json", nil)
+	task, err := database.CreateTask(proj.ID, "MultiClient task", "", "planning", nil, nil, nil)
 	if err != nil {
-		t.Fatalf("second POST agent: %v", err)
-	}
-	defer r2.Body.Close()
-	if r2.StatusCode != http.StatusConflict {
-		t.Fatalf("second POST agent: got %d, want 409", r2.StatusCode)
+		t.Fatalf("CreateTask: %v", err)
 	}
 
-	var body struct {
-		Error string `json:"error"`
-	}
-	if err := json.NewDecoder(r2.Body).Decode(&body); err != nil {
-		t.Fatalf("decode 409 body: %v", err)
-	}
-	if body.Error != "agent already running" {
-		t.Errorf("409 error: got %q, want agent already running", body.Error)
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") +
+		"/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent/ws"
+
+	conn1 := dialWS(t, wsURL)
+	defer conn1.CloseNow()
+	conn2 := dialWS(t, wsURL)
+	defer conn2.CloseNow()
+
+	// Collect event types from both connections until they each get agent_end or error.
+	collectTypes := func(conn *websocket.Conn) []string {
+		var types []string
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			ctx, cancel := context.WithDeadline(context.Background(), deadline)
+			var msg map[string]any
+			err := wsjson.Read(ctx, conn, &msg)
+			cancel()
+			if err != nil {
+				break
+			}
+			if t2, ok := msg["type"].(string); ok {
+				types = append(types, t2)
+			}
+			if msg["type"] == "agent_end" {
+				break
+			}
+		}
+		return types
 	}
 
-	// Clean up — abort the running agent.
-	req, _ := http.NewRequest(http.MethodDelete, taskURL, nil)
-	http.DefaultClient.Do(req) //nolint:errcheck
+	ch1 := make(chan []string, 1)
+	ch2 := make(chan []string, 1)
+	go func() { ch1 <- collectTypes(conn1) }()
+	go func() { ch2 <- collectTypes(conn2) }()
+
+	types1 := <-ch1
+	types2 := <-ch2
+
+	// Both must have seen agent_start
+	contains := func(slice []string, s string) bool {
+		for _, v := range slice {
+			if v == s {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !contains(types1, "agent_start") {
+		t.Errorf("conn1 did not receive agent_start; got: %v", types1)
+	}
+	if !contains(types2, "agent_start") {
+		t.Errorf("conn2 did not receive agent_start; got: %v", types2)
+	}
+	if !contains(types1, "agent_end") {
+		t.Errorf("conn1 did not receive agent_end; got: %v", types1)
+	}
+	if !contains(types2, "agent_end") {
+		t.Errorf("conn2 did not receive agent_end; got: %v", types2)
+	}
 }

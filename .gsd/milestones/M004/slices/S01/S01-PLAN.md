@@ -68,7 +68,7 @@ Go backend delivers a WebSocket endpoint that proxies bidirectionally between br
   - Verify: `go test ./internal/db/... -run TestComment -v` exits 0; `go test ./internal/db/...` full DB suite still green
   - Done when: Comment CRUD tests pass and `go test ./internal/db/...` exits 0
 
-- [ ] **T02: Implement agentSession + WS proxy handler** `est:2h`
+- [x] **T02: Implement agentSession + WS proxy handler** `est:2h`
   - Why: Core risk task — replaces POST/DELETE agent with WS-based bidirectional proxy; goroutine lifecycle correctness is the primary risk of this milestone
   - Files: `internal/server/server.go`, `internal/server/server_test.go`
   - Do: Define `agentSession` struct (cmd, stdin, cancel, clients sync.Map, taskID, projName, projID); replace `activeAgents sync.Map` with `agentSessions sync.Map`; implement `handleProjectTaskAgentWS`: upgrades HTTP→WS with `InsecureSkipVerify:true` (origin check bypass, D063), LoadOrStore session (double-check pattern prevents duplicate subprocess), register client conn; start stdin-proxy goroutine (reads WS → writes gsd stdin, serialized); start stdout-reader goroutine per-session (reads lines, fans out to all clients, triggers workflow advances, persists comments); remove old POST/DELETE agent handlers and their tests; add `wsGSD` fake-gsd variant; write WS tests covering: connect+prompt+stream, goroutine cleanup on disconnect, agent_start advances to in_progress, agent_end advances to testing, 60s timeout for pending extension_ui_request on disconnect

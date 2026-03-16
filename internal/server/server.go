@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"nhooyr.io/websocket"
+	"nhooyr.io/websocket/wsjson"
 	"workspace-manager/internal/auth"
 	"workspace-manager/internal/db"
 	"workspace-manager/internal/manager"
@@ -26,14 +28,29 @@ import (
 	"workspace-manager/internal/sse"
 )
 
+// agentSession owns the subprocess lifetime, clients fan-out map, and stdin write path.
+type agentSession struct {
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	stdinMu  sync.Mutex      // serialize writes from multiple WS clients
+	cancel   context.CancelFunc
+	clients  sync.Map        // key: string connID, value: *websocket.Conn
+	taskID   int64
+	projName string
+	projID   int64
+	// extension_ui_request tracking (D065 timeout)
+	pendingUIReqID string
+	pendingUITimer *time.Timer
+}
+
 type Server struct {
-	mgr          *manager.Manager
-	mux          *http.ServeMux
-	db           *db.DB
-	projectsRoot string
-	broker       *sse.Broker
-	activeAgents sync.Map // key: int64 taskID, value: context.CancelFunc
-	AgentCmd     string   // default "gsd"; settable in tests
+	mgr           *manager.Manager
+	mux           *http.ServeMux
+	db            *db.DB
+	projectsRoot  string
+	broker        *sse.Broker
+	agentSessions sync.Map // key: int64 taskID, value: *agentSession
+	AgentCmd      string   // default "gsd"; settable in tests
 }
 
 func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse.Broker) *Server {
@@ -82,8 +99,7 @@ func New(mgr *manager.Manager, database *db.DB, projectsRoot string, broker *sse
 	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/labels/{id}", s.handleProjectLabel)
 
 	// GSD agent routes
-	s.mux.HandleFunc("POST /workspace/api/projects/{name}/tasks/{id}/agent", s.handleProjectTaskAgent)
-	s.mux.HandleFunc("DELETE /workspace/api/projects/{name}/tasks/{id}/agent", s.handleProjectTaskAgent)
+	s.mux.HandleFunc("GET /workspace/api/projects/{name}/tasks/{id}/agent/ws", s.handleProjectTaskAgentWS)
 
 	// GSD doc viewer routes
 	s.mux.HandleFunc("GET /workspace/api/projects/{name}/gsd/files", s.handleGSDFiles)
@@ -1170,22 +1186,10 @@ func nextStatus(s string) string {
 	}
 }
 
-// handleProjectTaskAgent dispatches POST and DELETE on the agent sub-resource.
-func (s *Server) handleProjectTaskAgent(w http.ResponseWriter, r *http.Request) {
-	switch r.Method {
-	case http.MethodPost:
-		s.handleProjectTaskAgentPost(w, r)
-	case http.MethodDelete:
-		s.handleProjectTaskAgentDelete(w, r)
-	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-	}
-}
-
-// handleProjectTaskAgentPost handles POST /workspace/api/projects/{name}/tasks/{id}/agent.
-// Spawns gsd in the project directory, streams stdout as agent_log SSE events,
-// and auto-advances the task status on agent_end.
-func (s *Server) handleProjectTaskAgentPost(w http.ResponseWriter, r *http.Request) {
+// handleProjectTaskAgentWS handles GET /workspace/api/projects/{name}/tasks/{id}/agent/ws.
+// Upgrades to WebSocket, starts or joins an existing agentSession, and bridges
+// browser↔gsd RPC bidirectionally.
+func (s *Server) handleProjectTaskAgentWS(w http.ResponseWriter, r *http.Request) {
 	projectName := r.PathValue("name")
 	idStr := r.PathValue("id")
 	taskID, err := strconv.ParseInt(idStr, 10, 64)
@@ -1196,10 +1200,8 @@ func (s *Server) handleProjectTaskAgentPost(w http.ResponseWriter, r *http.Reque
 
 	gsdPath, err := exec.LookPath(s.AgentCmd)
 	if err != nil {
-		log.Printf("handleProjectTaskAgent POST: LookPath %s: %v", s.AgentCmd, err)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusServiceUnavailable)
-		json.NewEncoder(w).Encode(map[string]string{"error": "gsd not in PATH"})
+		log.Printf("handleProjectTaskAgentWS: LookPath %s: %v", s.AgentCmd, err)
+		http.Error(w, "gsd not in PATH", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -1209,153 +1211,256 @@ func (s *Server) handleProjectTaskAgentPost(w http.ResponseWriter, r *http.Reque
 			http.Error(w, "project not found", http.StatusNotFound)
 			return
 		}
-		log.Printf("handleProjectTaskAgent POST: FindProjectByName %s: %v", projectName, err)
+		log.Printf("handleProjectTaskAgentWS: FindProjectByName %s: %v", projectName, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	task, err := s.db.GetTask(taskID, proj.ID)
-	if err != nil {
+	if _, err := s.db.GetTask(taskID, proj.ID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Error(w, "task not found", http.StatusNotFound)
 			return
 		}
-		log.Printf("handleProjectTaskAgent POST: GetTask %d: %v", taskID, err)
+		log.Printf("handleProjectTaskAgentWS: GetTask %d: %v", taskID, err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 
-	// 409 if agent already running for this task.
-	if _, ok := s.activeAgents.Load(taskID); ok {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]string{"error": "agent already running"})
+	// Accept WebSocket — InsecureSkipVerify because Vite dev proxy sends
+	// Origin: localhost:5173 while Go listens on :7690 (origin mismatch).
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		log.Printf("handleProjectTaskAgentWS: websocket.Accept: %v", err)
 		return
 	}
 
-	// Use Background context so the agent isn't tied to the HTTP request lifetime.
+	// Build a candidate session. LoadOrStore ensures only one subprocess spawns
+	// per taskID even under concurrent connects.
 	ctx, cancel := context.WithCancel(context.Background())
+	candidate := &agentSession{
+		cancel:   cancel,
+		taskID:   taskID,
+		projName: projectName,
+		projID:   proj.ID,
+	}
 
-	cmd := exec.CommandContext(ctx, gsdPath, "--mode", "rpc", "--no-session")
-	cmd.Dir = proj.Path
-	cmd.Env = os.Environ()
-	cmd.WaitDelay = 10 * time.Second // safety net: force-close pipes if process outlives kill
+	actual, loaded := s.agentSessions.LoadOrStore(taskID, candidate)
+	sess := actual.(*agentSession)
 
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
+	if !loaded {
+		// We are the winner — start the subprocess.
+		cmd := exec.CommandContext(ctx, gsdPath, "--mode", "rpc", "--no-session")
+		cmd.Dir = proj.Path
+		cmd.Env = os.Environ()
+		cmd.WaitDelay = 10 * time.Second // D039: bound goroutine lifetime
+
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			s.agentSessions.Delete(taskID)
+			cancel()
+			conn.CloseNow() //nolint:errcheck
+			log.Printf("handleProjectTaskAgentWS: StdinPipe: %v", err)
+			return
+		}
+		stdout, err := cmd.StdoutPipe()
+		if err != nil {
+			s.agentSessions.Delete(taskID)
+			cancel()
+			conn.CloseNow() //nolint:errcheck
+			log.Printf("handleProjectTaskAgentWS: StdoutPipe: %v", err)
+			return
+		}
+
+		sess.cmd = cmd
+		sess.stdin = stdin
+
+		if err := cmd.Start(); err != nil {
+			s.agentSessions.Delete(taskID)
+			cancel()
+			conn.CloseNow() //nolint:errcheck
+			log.Printf("handleProjectTaskAgentWS: cmd.Start: %v", err)
+			return
+		}
+
+		log.Printf("agentSession %d: subprocess started pid=%d", taskID, cmd.Process.Pid)
+		go s.runSessionGoroutine(sess, stdout)
+	} else {
+		// Loser — we're joining an existing session. Cancel our own ctx/cancel.
 		cancel()
-		log.Printf("handleProjectTaskAgent POST: StdinPipe: %v", err)
-		http.Error(w, "failed to create stdin pipe", http.StatusInternalServerError)
-		return
 	}
 
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		cancel()
-		log.Printf("handleProjectTaskAgent POST: StdoutPipe: %v", err)
-		http.Error(w, "failed to create stdout pipe", http.StatusInternalServerError)
-		return
+	// Register this connection.
+	connID := fmt.Sprintf("%p", conn)
+	sess.clients.Store(connID, conn)
+	log.Printf("agentSession %d: WS client connected connID=%s", taskID, connID)
+
+	// Block in the client reader until this connection closes.
+	s.clientReaderGoroutine(conn, sess)
+
+	// Deregister client.
+	sess.clients.Delete(connID)
+	conn.CloseNow() //nolint:errcheck
+	log.Printf("agentSession %d: WS client disconnected connID=%s", taskID, connID)
+
+	// D065: if no clients remain and there's a pending UI request, start cancel timer.
+	clientCount := 0
+	sess.clients.Range(func(_, _ any) bool { clientCount++; return true })
+	if clientCount == 0 && sess.pendingUIReqID != "" && sess.pendingUITimer == nil {
+		id := sess.pendingUIReqID
+		sess.pendingUITimer = time.AfterFunc(60*time.Second, func() {
+			sess.stdinMu.Lock()
+			json.NewEncoder(sess.stdin).Encode(map[string]any{ //nolint:errcheck
+				"type": "extension_ui_response", "id": id, "cancelled": true,
+			})
+			sess.stdinMu.Unlock()
+			sess.cancel()
+			log.Printf("agentSession %d: D065 timer fired — cancelled pending UI request %s", taskID, id)
+		})
 	}
-
-	// Store cancel BEFORE Start to prevent abort-start race.
-	s.activeAgents.Store(taskID, cancel)
-
-	if err := cmd.Start(); err != nil {
-		s.activeAgents.Delete(taskID)
-		cancel()
-		log.Printf("handleProjectTaskAgent POST: cmd.Start: %v", err)
-		http.Error(w, "failed to start agent", http.StatusInternalServerError)
-		return
-	}
-
-	// Write prompt to stdin and close so the agent sees EOF.
-	prompt := task.Title
-	if task.Description != "" {
-		prompt += "\n" + task.Description
-	}
-	json.NewEncoder(stdin).Encode(map[string]string{"type": "prompt", "message": prompt}) //nolint:errcheck
-	stdin.Close()                                                                          //nolint:errcheck
-
-	go s.runAgentGoroutine(projectName, proj.ID, taskID, cmd, stdout, cancel)
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]any{"task_id": taskID}) //nolint:errcheck
 }
 
-// handleProjectTaskAgentDelete handles DELETE /workspace/api/projects/{name}/tasks/{id}/agent.
-// Idempotent — returns 204 whether or not an agent is running.
-func (s *Server) handleProjectTaskAgentDelete(w http.ResponseWriter, r *http.Request) {
-	idStr := r.PathValue("id")
-	taskID, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil {
-		http.Error(w, "invalid task id", http.StatusBadRequest)
-		return
+// clientReaderGoroutine reads JSON commands from a WS client and proxies them to gsd stdin.
+// Returns when the WS connection closes or errors.
+func (s *Server) clientReaderGoroutine(conn *websocket.Conn, sess *agentSession) {
+	ctx := conn.CloseRead(context.Background())
+	for {
+		var cmd map[string]any
+		if err := wsjson.Read(ctx, conn, &cmd); err != nil {
+			return
+		}
+		sess.stdinMu.Lock()
+		json.NewEncoder(sess.stdin).Encode(cmd) //nolint:errcheck
+		sess.stdinMu.Unlock()
+		// Cancel any pending D065 timer when client responds to UI request.
+		if v, _ := cmd["type"].(string); v == "extension_ui_response" {
+			if sess.pendingUITimer != nil {
+				sess.pendingUITimer.Stop()
+				sess.pendingUITimer = nil
+			}
+		}
 	}
-
-	if v, ok := s.activeAgents.Load(taskID); ok {
-		v.(context.CancelFunc)()
-	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
-// runAgentGoroutine reads agent stdout, publishes agent_log SSE events for each line,
-// watches for the agent_end sentinel, then publishes agent_done and auto-advances
-// the task status on success.
-func (s *Server) runAgentGoroutine(projectName string, projectID int64, taskID int64, cmd *exec.Cmd, stdout io.ReadCloser, cancel context.CancelFunc) {
-	defer s.activeAgents.Delete(taskID)
-	defer cancel()
-	defer cmd.Wait() //nolint:errcheck
+// runSessionGoroutine is the per-session stdout reader and fan-out engine.
+// It reads lines from gsd stdout, broadcasts to all WS clients, persists
+// comments, and drives workflow automation.
+func (s *Server) runSessionGoroutine(sess *agentSession, stdout io.ReadCloser) {
+	defer s.agentSessions.Delete(sess.taskID)
+	defer sess.cancel()
+	defer sess.cmd.Wait() //nolint:errcheck
 
 	scanner := bufio.NewScanner(stdout)
 	sawAgentEnd := false
 
 	for scanner.Scan() {
 		line := scanner.Text()
-		s.broker.Publish(projectName, sse.Event{
-			Type: "agent_log",
-			Payload: map[string]any{
-				"task_id": taskID,
-				"line":    line,
-			},
+
+		// Broadcast raw JSON line to all connected WS clients.
+		sess.clients.Range(func(_, v any) bool {
+			c := v.(*websocket.Conn)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := wsjson.Write(ctx, c, json.RawMessage(line)); err != nil {
+				log.Printf("agentSession %d: broadcast to client: %v", sess.taskID, err)
+			}
+			return true
 		})
-		if strings.Contains(line, `"agent_end"`) {
+
+		switch {
+		case strings.Contains(line, `"agent_start"`):
+			task, err := s.db.GetTask(sess.taskID, sess.projID)
+			if err != nil {
+				log.Printf("agentSession %d: agent_start GetTask: %v", sess.taskID, err)
+				break
+			}
+			if task.Status != "in_progress" {
+				if _, err := s.db.UpdateTask(sess.taskID, sess.projID, task.Title, task.Description, "in_progress",
+					task.AssigneeID, task.DueDate, task.Archived, task.ParentID); err != nil {
+					log.Printf("agentSession %d: agent_start UpdateTask: %v", sess.taskID, err)
+				}
+			}
+			s.broker.Publish(sess.projName, sse.Event{
+				Type:    "agent_started",
+				Payload: map[string]any{"task_id": sess.taskID},
+			})
+
+		case strings.Contains(line, `"agent_end"`):
 			sawAgentEnd = true
-			cancel() // send SIGKILL via CommandContext
+			task, err := s.db.GetTask(sess.taskID, sess.projID)
+			if err != nil {
+				log.Printf("agentSession %d: agent_end GetTask: %v", sess.taskID, err)
+				break
+			}
+			if task.Status != "testing" {
+				if _, err := s.db.UpdateTask(sess.taskID, sess.projID, task.Title, task.Description, "testing",
+					task.AssigneeID, task.DueDate, task.Archived, task.ParentID); err != nil {
+					log.Printf("agentSession %d: agent_end UpdateTask: %v", sess.taskID, err)
+				}
+			}
+			s.broker.Publish(sess.projName, sse.Event{
+				Type:    "agent_done",
+				Payload: map[string]any{"task_id": sess.taskID, "success": true},
+			})
+			sess.cancel()
+
+		case strings.Contains(line, `"message_end"`):
+			var envelope struct {
+				Message struct {
+					Content []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+					} `json:"content"`
+				} `json:"message"`
+			}
+			if err := json.Unmarshal([]byte(line), &envelope); err != nil {
+				log.Printf("agentSession %d: message_end parse: %v", sess.taskID, err)
+				break
+			}
+			body := ""
+			if len(envelope.Message.Content) > 0 {
+				body = envelope.Message.Content[0].Text
+			}
+			if _, err := s.db.CreateComment(sess.taskID, "", "agent", body, "agent"); err != nil {
+				log.Printf("agentSession %d: message_end CreateComment: %v", sess.taskID, err)
+			}
+
+		case strings.Contains(line, `"tool_execution_end"`):
+			var envelope struct {
+				ToolName string `json:"toolName"`
+				IsError  bool   `json:"isError"`
+			}
+			if err := json.Unmarshal([]byte(line), &envelope); err != nil {
+				log.Printf("agentSession %d: tool_execution_end parse: %v", sess.taskID, err)
+				break
+			}
+			body := fmt.Sprintf("%s (error=%v)", envelope.ToolName, envelope.IsError)
+			if _, err := s.db.CreateComment(sess.taskID, "", "agent", body, "tool"); err != nil {
+				log.Printf("agentSession %d: tool_execution_end CreateComment: %v", sess.taskID, err)
+			}
+
+		case strings.Contains(line, `"extension_ui_request"`):
+			var envelope struct {
+				ID string `json:"id"`
+			}
+			if err := json.Unmarshal([]byte(line), &envelope); err != nil {
+				log.Printf("agentSession %d: extension_ui_request parse: %v", sess.taskID, err)
+				break
+			}
+			sess.pendingUIReqID = envelope.ID
+			// Already broadcast above — nothing more to do here.
+		}
+
+		if sawAgentEnd {
 			break
 		}
 	}
 
-	s.broker.Publish(projectName, sse.Event{
-		Type: "agent_done",
-		Payload: map[string]any{
-			"task_id": taskID,
-			"success": sawAgentEnd,
-		},
-	})
-
 	if !sawAgentEnd {
-		return
+		s.broker.Publish(sess.projName, sse.Event{
+			Type:    "agent_done",
+			Payload: map[string]any{"task_id": sess.taskID, "success": false},
+		})
 	}
-
-	// Auto-advance: GET then PUT with next status.
-	task, err := s.db.GetTask(taskID, projectID)
-	if err != nil {
-		log.Printf("runAgentGoroutine: GetTask %d: %v", taskID, err)
-		return
-	}
-	ns := nextStatus(task.Status)
-	if ns == task.Status {
-		return // already done or unknown — skip PUT
-	}
-	updated, err := s.db.UpdateTask(taskID, projectID, task.Title, task.Description, ns,
-		task.AssigneeID, task.DueDate, task.Archived, task.ParentID)
-	if err != nil {
-		log.Printf("runAgentGoroutine: UpdateTask %d: %v", taskID, err)
-		return
-	}
-	s.broker.Publish(projectName, sse.Event{
-		Type:    "task_updated",
-		Payload: map[string]any{"id": updated.ID, "status": updated.Status},
-	})
+	log.Printf("agentSession %d: session goroutine exiting (sawAgentEnd=%v)", sess.taskID, sawAgentEnd)
 }
+
