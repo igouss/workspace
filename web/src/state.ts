@@ -12,13 +12,19 @@ export const gsdSelectedFile = signal<string | null>(null);
 // Right:  agentRunning.value = new Set([...agentRunning.value, id])
 export const agentRunning = signal<Set<number>>(new Set<number>());
 
+// Sidebar collapse state
+export const sidebarCollapsed = signal<boolean>(false);
+
 // Chat / bottom panel state
 // activeChatTask: the task currently shown in the ChatPanel (set on card click / modal open)
 export const activeChatTask = signal<Task | null>(null);
 // bottomPanelTab: which tab is active in the bottom panel
 export const bottomPanelTab = signal<'chat' | 'terminal'>('terminal');
-// bottomPanelHeight: height in px of the bottom panel, driven by drag-resize handle
-export const bottomPanelHeight = signal<number>(300);
+// bottomPanelHeight: height in px of the bottom panel, driven by drag-resize handle.
+// Default: ~33% of viewport height so the chat area is immediately usable.
+export const bottomPanelHeight = signal<number>(Math.round(window.innerHeight * 0.33));
+// bottomPanelMaximized: when true, panel expands to fill the full content area
+export const bottomPanelMaximized = signal<boolean>(false);
 
 // ── Module-level signals ──────────────────────────────────────────────────────
 
@@ -34,7 +40,7 @@ export const users = signal<User[]>([]);
 export const showArchived = signal<boolean>(false);
 export const showGSD = signal<boolean>(false);
 // Currently selected session name (short name, within active project).
-// Set by SessionPanel on click; cleared on project switch; drives QuakeTerminal iframe.
+// Set by SessionPanel on click; cleared on project switch; drives TerminalPanel iframe.
 export const activeSession = signal<string | null>(null);
 
 // ── Load helpers ──────────────────────────────────────────────────────────────

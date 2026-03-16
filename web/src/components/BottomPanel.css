@@ -1,0 +1,116 @@
+/* ──────────────────────────────────────────────────────────────────────────────
+   BottomPanel — tabbed window container (Chat | Terminal)
+   Each tab is a self-contained window component; this file owns only the
+   outer container, resize handle, and tab bar. No Chat or Terminal CSS here.
+   ────────────────────────────────────────────────────────────────────────────── */
+
+/* Drag-resize handle between content area and bottom panel */
+.panel-resize-handle {
+  height: 3px;
+  background: #1a1a1a;
+  cursor: ns-resize;
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.panel-resize-handle:hover {
+  background: #3b82f6;
+}
+
+/* Outer container: fixed pixel height driven by drag signal */
+#bottom-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+  overflow: hidden;
+}
+
+/* Tab bar */
+#panel-tabs {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  background: #111;
+  border-top: 2px solid #1a1a1a;
+  border-bottom: 1px solid #1a1a1a;
+  padding: 0 8px;
+  flex-shrink: 0;
+}
+
+.panel-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: #888;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 6px 14px;
+  margin-bottom: -1px;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.panel-tab:hover {
+  color: #ccc;
+}
+
+.panel-tab--active {
+  color: #3b82f6;
+  border-bottom-color: #3b82f6;
+  font-weight: 600;
+}
+
+/* Chat session switcher dropdown — inline in tab bar */
+.panel-chat-select {
+  align-self: center;
+  background: #1a1a1a;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+  color: #aaa;
+  cursor: pointer;
+  font-size: 11px;
+  max-width: 220px;
+  padding: 2px 6px;
+  margin-left: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panel-chat-select:focus {
+  outline: none;
+  border-color: #3b82f6;
+  color: #ccc;
+}
+
+/* Maximize/restore button — pushed to the right of the tab bar */
+.panel-maximize-btn {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: #888;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 8px;
+  line-height: 1;
+  transition: color 0.15s;
+}
+.panel-maximize-btn:hover {
+  color: #ccc;
+}
+
+/*
+ * Content panes — each pane fills the remaining height below the tab bar.
+ * Using display:none (not conditional rendering) preserves WS + iframe state.
+ * height: 100% ensures children that use height:100% get a real reference.
+ */
+.panel-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel-pane--hidden {
+  display: none;
+}

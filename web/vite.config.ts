@@ -14,7 +14,10 @@ export default defineConfig({
   server: {
     allowedHosts: ['fedora.mist-walleye.ts.net'],
     proxy: {
-      '/workspace/api': 'http://localhost:7690',
+      '/workspace/api': {
+        target: 'http://localhost:7690',
+        ws: true,
+      },
     },
   },
 });
