@@ -365,6 +365,19 @@ func (s *Server) handleSession(w http.ResponseWriter, r *http.Request, name stri
 
 // ── Kanban v2 handlers ────────────────────────────────────────────────────────
 
+// validTaskStatuses is the canonical set of allowed status values.
+var validTaskStatuses = map[string]bool{
+	"planning":    true,
+	"in_progress": true,
+	"testing":     true,
+	"done":        true,
+}
+
+// isValidStatus returns true when s is a known task status.
+func isValidStatus(s string) bool {
+	return validTaskStatuses[s]
+}
+
 // userJSON is the serialized shape for user objects embedded in task responses.
 type userJSON struct {
 	ID    int64  `json:"id"`
@@ -550,6 +563,10 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 		if req.Status == "" {
 			req.Status = "planning"
 		}
+		if !isValidStatus(req.Status) {
+			http.Error(w, "invalid status: must be one of planning, in_progress, testing, done", http.StatusBadRequest)
+			return
+		}
 
 		proj, err := s.db.FindProjectByName(name)
 		if err != nil {
@@ -575,6 +592,14 @@ func (s *Server) handleProjectTasks(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if len(req.LabelIDs) > 0 {
+			if badID, err := s.db.ValidateLabelsBelongToProject(req.LabelIDs, proj.ID); err != nil {
+				log.Printf("handleProjectTasks POST: ValidateLabelsBelongToProject: %v", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			} else if badID != 0 {
+				http.Error(w, fmt.Sprintf("label %d does not belong to this project", badID), http.StatusBadRequest)
+				return
+			}
 			if err := s.db.SetTaskLabels(task.ID, req.LabelIDs); err != nil {
 				log.Printf("handleProjectTasks POST: SetTaskLabels: %v", err)
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -639,6 +664,10 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid JSON", http.StatusBadRequest)
 			return
 		}
+		if req.Status != "" && !isValidStatus(req.Status) {
+			http.Error(w, "invalid status: must be one of planning, in_progress, testing, done", http.StatusBadRequest)
+			return
+		}
 
 		// Resolve archived: nil means omitted — preserve existing value to avoid
 		// accidentally clearing archived status on unrelated updates.
@@ -671,6 +700,14 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if req.LabelIDs != nil {
+			if badID, err := s.db.ValidateLabelsBelongToProject(req.LabelIDs, proj.ID); err != nil {
+				log.Printf("handleProjectTask PUT: ValidateLabelsBelongToProject: %v", err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			} else if badID != 0 {
+				http.Error(w, fmt.Sprintf("label %d does not belong to this project", badID), http.StatusBadRequest)
+				return
+			}
 			if err := s.db.SetTaskLabels(task.ID, req.LabelIDs); err != nil {
 				log.Printf("handleProjectTask PUT: SetTaskLabels: %v", err)
 				http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -783,6 +820,10 @@ func (s *Server) handleProjectTaskStatus(w http.ResponseWriter, r *http.Request)
 	}
 	if req.Status == "" {
 		http.Error(w, "status required", http.StatusBadRequest)
+		return
+	}
+	if !isValidStatus(req.Status) {
+		http.Error(w, "invalid status: must be one of planning, in_progress, testing, done", http.StatusBadRequest)
 		return
 	}
 

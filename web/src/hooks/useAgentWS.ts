@@ -22,15 +22,20 @@ export interface AgentWSHandle {
 
 // ── Helper: map Comment to ChatMessage ───────────────────────────────────────
 
+const VALID_ROLES: ReadonlySet<ChatMessage['role']> = new Set(['user', 'agent', 'tool', 'system']);
+
 function commentToMessage(c: {
   id: number;
   role: string;
   body: string;
   comment_type: 'agent' | 'tool' | 'user';
 }): ChatMessage {
+  const role: ChatMessage['role'] = VALID_ROLES.has(c.role as ChatMessage['role'])
+    ? (c.role as ChatMessage['role'])
+    : 'user'; // fall back to 'user' for unknown roles from DB
   return {
     id: c.id,
-    role: c.role as ChatMessage['role'],
+    role,
     content: c.body,
     comment_type: c.comment_type,
   };

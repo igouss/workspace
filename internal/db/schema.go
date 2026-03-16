@@ -116,11 +116,10 @@ func MigrateFromJSON(db *DB, jsonPath string) error {
 		return fmt.Errorf("MigrateFromJSON: parse %s: %w", jsonPath, err)
 	}
 
-	homeDir, err := os.UserHomeDir()
+	workspacePath, err := os.Getwd()
 	if err != nil {
-		return fmt.Errorf("MigrateFromJSON: get home dir: %w", err)
+		return fmt.Errorf("MigrateFromJSON: get working dir: %w", err)
 	}
-	workspacePath := homeDir + "/IdeaProjects/workspace"
 
 	tx, err := db.db.Begin()
 	if err != nil {

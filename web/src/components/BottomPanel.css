@@ -60,28 +60,6 @@
   font-weight: 600;
 }
 
-/* Chat session switcher dropdown — inline in tab bar */
-.panel-chat-select {
-  align-self: center;
-  background: #1a1a1a;
-  border: 1px solid #2a2a2a;
-  border-radius: 4px;
-  color: #aaa;
-  cursor: pointer;
-  font-size: 11px;
-  max-width: 220px;
-  padding: 2px 6px;
-  margin-left: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.panel-chat-select:focus {
-  outline: none;
-  border-color: #3b82f6;
-  color: #ccc;
-}
-
 /* Maximize/restore button — pushed to the right of the tab bar */
 .panel-maximize-btn {
   margin-left: auto;

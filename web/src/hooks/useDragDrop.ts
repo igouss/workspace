@@ -81,7 +81,7 @@ export function getCardDragProps(task: Task, project: string) {
 
       if (srcStatus !== task.status) {
         // Cross-column drop: PATCH /status
-        await fetch(
+        const res = await fetch(
           `/workspace/api/projects/${encodeURIComponent(project)}/tasks/${srcId}/status`,
           {
             method: 'PATCH',
@@ -89,6 +89,11 @@ export function getCardDragProps(task: Task, project: string) {
             body: JSON.stringify({ status: task.status }),
           }
         );
+        if (!res.ok) {
+          console.error(`Failed to update task status: ${res.status} ${res.statusText}`);
+          await loadTasks(); // reload to revert optimistic UI
+          return;
+        }
         await loadTasks();
         return;
       }
@@ -118,7 +123,13 @@ export function getCardDragProps(task: Task, project: string) {
             : null;
       }
 
-      await repositionTask(project, srcId, beforeId, afterId);
+      try {
+        await repositionTask(project, srcId, beforeId, afterId);
+      } catch (err) {
+        console.error('Failed to reposition task:', err);
+        await loadTasks(); // reload to revert optimistic UI
+        return;
+      }
       await loadTasks();
     },
   };
@@ -157,7 +168,7 @@ export function getColumnDragProps(status: string, project: string) {
       resetDragState();
 
       // Cross-column: PATCH /status
-      await fetch(
+      const res = await fetch(
         `/workspace/api/projects/${encodeURIComponent(project)}/tasks/${srcId}/status`,
         {
           method: 'PATCH',
@@ -165,6 +176,9 @@ export function getColumnDragProps(status: string, project: string) {
           body: JSON.stringify({ status }),
         }
       );
+      if (!res.ok) {
+        console.error(`Failed to update task status: ${res.status} ${res.statusText}`);
+      }
       await loadTasks();
     },
   };

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { Label } from '../types';
-import { createLabel, labelTextColor } from '../api';
+import { createLabel, labelTextColor, ApiError } from '../api';
 import { labels, loadLabels, activeProject } from '../state';
 import './LabelManager.css';
 
@@ -32,14 +32,12 @@ export function LabelManager({ selectedLabelIds, onLabelsChange }: Props) {
       await loadLabels();
       setNewLabelName('');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (msg.startsWith('409')) {
+      if (err instanceof ApiError && err.status === 409) {
         setErrorMsg('Label name already exists');
-        setTimeout(() => setErrorMsg(''), 3000);
       } else {
         setErrorMsg('Failed to create label');
-        setTimeout(() => setErrorMsg(''), 3000);
       }
+      setTimeout(() => setErrorMsg(''), 3000);
     }
   }
 
@@ -63,17 +61,10 @@ export function LabelManager({ selectedLabelIds, onLabelsChange }: Props) {
                 style={{ background: l.color, color: labelTextColor(l.color) }}
                 onClick={() => handleToggle(l.id)}
                 aria-pressed={selected}
+                data-label-id={String(l.id)}
               >
                 {selected && <span class="label-chip-check">✓</span>}
                 {l.name}
-                {/* Hidden checkbox kept for E2E: `#label-chips input[value="${labelId}"]` */}
-                <input
-                  type="checkbox"
-                  value={String(l.id)}
-                  checked={selected}
-                  onChange={() => handleToggle(l.id)}
-                  style={{ position: 'absolute', opacity: 0, pointerEvents: 'none', width: 0, height: 0 }}
-                />
               </button>
             );
           })

@@ -85,6 +85,44 @@ func (db *DB) DeleteLabel(id, projectID int64) error {
 	return nil
 }
 
+// ValidateLabelsBelongToProject checks that every label ID in labelIDs belongs
+// to projectID. Returns the first label ID that does not, or 0 if all are valid.
+// An empty slice is always valid.
+func (db *DB) ValidateLabelsBelongToProject(labelIDs []int64, projectID int64) (int64, error) {
+	if len(labelIDs) == 0 {
+		return 0, nil
+	}
+	placeholders := make([]string, len(labelIDs))
+	args := make([]interface{}, len(labelIDs)+1)
+	for i, id := range labelIDs {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	args[len(labelIDs)] = projectID
+
+	query := fmt.Sprintf(
+		`SELECT id FROM labels WHERE id IN (%s) AND project_id != ?`,
+		strings.Join(placeholders, ","),
+	)
+	rows, err := db.db.Query(query, args...)
+	if err != nil {
+		return 0, fmt.Errorf("ValidateLabelsBelongToProject: query: %w", err)
+	}
+	defer rows.Close()
+
+	if rows.Next() {
+		var badID int64
+		if err := rows.Scan(&badID); err != nil {
+			return 0, fmt.Errorf("ValidateLabelsBelongToProject: scan: %w", err)
+		}
+		return badID, nil
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("ValidateLabelsBelongToProject: rows: %w", err)
+	}
+	return 0, nil
+}
+
 // ListTaskLabels bulk-loads labels for a set of task IDs.
 // Returns a map[taskID][]Label. Handles empty input gracefully (no query, empty map).
 // Note: parameter is TASK IDs, not project IDs.

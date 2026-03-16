@@ -2,11 +2,18 @@ import type { Project, Session, Task, TaskStatus, Label, User, GSDStructure, Tre
 
 const BASE = '/workspace/api';
 
+export class ApiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function req<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, options);
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${res.status} ${res.statusText}: ${text}`);
+    throw new ApiError(res.status, `${res.status} ${res.statusText}: ${text}`);
   }
   return res.json() as Promise<T>;
 }
@@ -31,7 +38,9 @@ export function deleteSession(project: string, name: string): Promise<void> {
   return fetch(
     `${BASE}/projects/${encodeURIComponent(project)}/sessions/${encodeURIComponent(name)}`,
     { method: 'DELETE' }
-  ).then(() => undefined);
+  ).then(r => {
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  });
 }
 
 export function getTasks(project: string, includeArchived = false): Promise<Task[]> {
@@ -76,7 +85,9 @@ export function deleteTask(project: string, id: number, cascade = false): Promis
   return fetch(
     `${BASE}/projects/${encodeURIComponent(project)}/tasks/${id}${qs}`,
     { method: 'DELETE' }
-  ).then(() => undefined);
+  ).then(r => {
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  });
 }
 
 export function repositionTask(
@@ -92,7 +103,9 @@ export function repositionTask(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ before_id: beforeId, after_id: afterId }),
     }
-  ).then(() => undefined);
+  ).then(r => {
+    if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  });
 }
 
 export function getLabels(project: string): Promise<Label[]> {
