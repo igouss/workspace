@@ -44,6 +44,7 @@ Go backend delivers a WebSocket endpoint that proxies bidirectionally between br
 - `cd /home/elendal/IdeaProjects/workspace/.gsd/worktrees/M004 && go test ./internal/server/... -run TestProjectTaskComments -v` — T03 done when comment REST tests pass
 - `cd /home/elendal/IdeaProjects/workspace/.gsd/worktrees/M004 && go test ./...` — full suite green
 - `cd /home/elendal/IdeaProjects/workspace/.gsd/worktrees/M004 && npm --prefix web run e2e` — all 16 Playwright tests green
+- **Failure-path diagnostic:** `curl -s http://localhost:7690/workspace/api/projects/workspace/tasks/9999/comments` on a missing task must return HTTP 404 with `{"error":"..."}` body — confirms ListComments error path is surfaced correctly at the REST layer
 
 ## Observability / Diagnostics
 
@@ -60,7 +61,7 @@ Go backend delivers a WebSocket endpoint that proxies bidirectionally between br
 
 ## Tasks
 
-- [ ] **T01: Add task_comments DB layer** `est:45m`
+- [x] **T01: Add task_comments DB layer** `est:45m`
   - Why: agentSession goroutine (T02) and user-comments REST handler (T03) both need `CreateComment`/`ListComments` — DB layer must exist first
   - Files: `internal/db/schema.go`, `internal/db/comments.go`, `internal/db/comments_test.go`
   - Do: Add `task_comments` table via `migrations[]` slice (idempotent ALTER-style, but as a new CREATE TABLE in the migration list); define `Comment` struct; implement `CreateComment` and `ListComments` following `CreateTask`/`ListTasks` patterns; no AUTOINCREMENT (D013); write table-driven tests for insert + list + empty-project isolation
