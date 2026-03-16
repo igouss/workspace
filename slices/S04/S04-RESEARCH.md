@@ -4,70 +4,66 @@
 
 ## Summary
 
-S04 is straightforward wiring on top of the fully-built S02/S03 foundation. Three independent features, each small:
+S04 is three independent, low-risk pieces of work. Two are frontend-only (image paste, drag-resize), one is a small backend addition (subtask instructions). No new libraries. No architectural risk. Patterns for all three are already established in the codebase.
 
-1. **Image paste** — add a `ClipboardEvent` `paste` handler to `ChatInput`, extract image `Blob`s, convert to base64 data URIs, attach as `images` array on the next `prompt` command. The wire type already has `images?: unknown[]` on the `prompt` RpcCommand. The server's `clientReaderGoroutine` passes the entire JSON blob directly to gsd stdin — no server changes needed.
+**Image paste** is the most code-dense piece: add `onPaste` to `ChatInput`, accumulate base64-encoded images in a signal, show thumbnails in the input bar, and include them in the `prompt` RpcCommand. The gsd stub `images?: unknown[]` in `types.ts` just needs a concrete `ImageContent` type. The backend is a no-op — `clientReaderGoroutine` already passes commands verbatim to gsd stdin.
 
-2. **Subtask instructions** — when `handleProjectTaskAgentWS` fires the first prompt (currently the task title), query `ListTasks(projID, false)` and filter by `parent_id == taskID` to get subtasks in position order, then append their titles as a markdown list to the prompt. This is a Go-only change in `server.go`. No new DB functions needed — `ListTasks` already returns all tasks for a project including `ParentID` and `Position`.
+**Subtask instructions** is the only backend change: add `ListChildTasks(parentID)` to `internal/db/tasks.go`, add a `firstPromptSent bool` field to `agentSession`, and intercept the first `type:"prompt"` command in `clientReaderGoroutine` to prepend a markdown subtask list to the message. The flag must be checked and set inside `stdinMu` to prevent two concurrent WS clients from both injecting.
 
-3. **Panel drag-resize** — `#bottom-panel` uses CSS `flex: 0 0 auto` with `#panel-chat-wrap` having `min-height: 200px; max-height: 400px`. Adding drag-resize means: a `mousedown` on a drag handle updates the panel height via `style.height`. A small `usePanelResize` hook or inline handler in `App.tsx` is the right approach. No new library needed.
-
-All 16 E2E tests must remain green. None of them test the bottom panel height or image paste — they only test `#terminal-area` presence and class names. The `terminal-toggle.spec.ts` test will continue passing because `QuakeTerminal` remains in the DOM inside `#panel-terminal-wrap`.
+**Panel drag-resize** is pure CSS + mouse events in `App.tsx` and `App.css`. Add a `div.panel-resize-handle` between `#kanban-area` and `#bottom-panel`; `mousedown` → capture `mousemove` on `document` → update `bottomPanelHeight` signal → `mouseup` cleanup. Remove the hard `max-height: 400px` CSS constraint from `#panel-chat-wrap` and replace with JS-controlled height.
 
 ## Recommendation
 
-Build in this order:
-
-1. **Image paste** (frontend only, isolated to `ChatPanel.tsx`) — modify `ChatInput` to handle paste, expose `images` state, thread it through `onSend(text, images?)` → `handleSend` → `send({ type: 'prompt', message, images })`. Update `ChatInputProps.onSend` signature.
-
-2. **Subtask instructions** (backend only, isolated to `server.go`) — modify `handleProjectTaskAgentWS` to build the initial prompt by fetching subtasks via `ListTasks` when the WS first opens. This happens before any user message: gsd in `--mode rpc` expects a prompt on stdin after connecting. Currently the WS handler does NOT send an initial prompt — the first prompt comes from the user via the chat panel. Subtask instructions should be prepended to the *user's first prompt message* in the session goroutine or in the WS handler when processing the first `type:"prompt"` command. The cleanest place: in `clientReaderGoroutine`, detect the first `type:"prompt"` message, fetch subtasks, prepend to the message field, then forward. Alternatively, build a modified `message` in the `runSessionGoroutine` starter. The former approach (intercept first prompt in the client reader) is simpler but couples the reader to DB. The latter (pre-build the context in the session starter, store it, inject on first prompt) is cleaner. Either works since both are in `server.go`.
-
-3. **Panel drag-resize** (frontend only, isolated to `App.tsx` + `App.css`) — add a drag handle `<div id="panel-resize-handle">` between `#panel-tabs` and the panel content. `mousedown` on it sets a flag; `mousemove` on `document` updates `#panel-chat-wrap` height; `mouseup` clears the flag. No library. CSS: `cursor: ns-resize`. The existing `max-height: 400px` guard prevents over-expansion.
+Three tasks, in order: subtask instructions (T01, backend), image paste (T02, frontend), drag-resize (T03, frontend). Each is independent after T01 adds the DB function. T02 and T03 can be done in any order but T02 is higher value, do it first.
 
 ## Implementation Landscape
 
 ### Key Files
 
-- `web/src/components/ChatPanel.tsx` — `ChatInput` component needs paste handler and `images` state; `ChatInputProps.onSend` changes from `(text: string) => void` to `(text: string, images?: ImageAttachment[]) => void`; `ChatPanelInner.handleSend` threads images into the WS `prompt` command
-- `web/src/types.ts` — add `ImageAttachment` interface: `{ type: 'image'; source: { type: 'base64'; media_type: string; data: string } }` — this matches gsd's `ImageContent` wire shape that `images?:` expects on prompt
-- `web/src/components/App.tsx` — add drag handle div + `usePanelResize` logic (or inline mousedown handler)
-- `web/src/components/App.css` — add `#panel-resize-handle` cursor/height style; remove hardcoded `max-height: 400px` from `#panel-chat-wrap` (make it dynamic via `style.height`)
-- `internal/server/server.go` — modify prompt handling to prepend subtask titles to the first `prompt` message. The session struct needs a `firstPromptSent bool` flag. In `clientReaderGoroutine`, when the first `type:"prompt"` arrives and `firstPromptSent` is false, fetch subtasks via `db.ListTasks`, build prefix, merge into message, set flag.
-
-### What Already Exists
-
-- `RpcCommand` type in `types.ts` already has `images?: unknown[]` on the `prompt` variant — just needs the type tightened to `ImageAttachment[]`
-- `clientReaderGoroutine` already passes the full decoded `map[string]any` to gsd stdin — image data in the prompt JSON flows through automatically
-- `ListTasks(projID, false)` already exists in `internal/db/tasks.go` and returns `ParentID` and `Position` on every row — no new DB query needed
-- `agentSession` struct already has `taskID`, `projID`, `projName` — adding `firstPromptSent bool` is trivial
-- Bottom panel CSS in `App.css` already has `#panel-chat-wrap` with `min-height: 200px; max-height: 400px` — the resize handle replaces `max-height` with dynamic `style.height`
+- `internal/db/tasks.go` — add `ListChildTasks(parentID int64) ([]Task, error)` — simple `SELECT ... WHERE parent_id = ? ORDER BY position ASC`; no projectID needed (parentID is globally unique)
+- `internal/server/server.go` — `agentSession` struct: add `firstPromptSent bool`; `clientReaderGoroutine`: parse command type, if first `"prompt"` fetch children, prepend markdown list, re-encode to stdin
+- `web/src/types.ts` — replace `images?: unknown[]` with `images?: ImageContent[]`; add `ImageContent` interface `{type: 'image', source: {type: 'base64', media_type: string, data: string}}`
+- `web/src/components/ChatPanel.tsx` — `ChatInput`: add `onPaste` handler on the `<textarea>`; add `images` signal (local, `useSignal`); show thumbnail strip above input; clear images on send; pass images array to `onSend`
+- `web/src/components/ChatPanel.css` — add `.chat-image-preview`, `.chat-image-thumb`, `.chat-image-remove` styles for the thumbnail strip
+- `web/src/components/App.tsx` — add `<div class="panel-resize-handle">` between `#kanban-area` and `#bottom-panel`; add `mousedown` handler updating `bottomPanelHeight` signal; apply height to `#bottom-panel` via inline style
+- `web/src/components/App.css` — add `.panel-resize-handle` cursor/styling; remove `max-height: 400px` from `#panel-chat-wrap`; add `#bottom-panel` height transition
 
 ### Build Order
 
-1. Image paste (frontend-only, no backend touching, isolated to ChatPanel.tsx)
-2. Subtask instructions (backend-only, isolated to server.go + agentSession struct)
-3. Panel drag-resize (frontend-only, isolated to App.tsx + App.css)
-4. Verify: `npm run build` exits 0, `go test ./...` green, `npm run e2e` 16/16
+1. **T01 — Backend subtask instructions** (independent, unblocks nothing but should go first for cleanliness)
+   - `internal/db/tasks.go`: `ListChildTasks`
+   - `internal/server/server.go`: `agentSession.firstPromptSent` + `clientReaderGoroutine` interception
+   - Prove with: `go test ./internal/db/... ./internal/server/...`
+
+2. **T02 — Frontend image paste**
+   - `web/src/types.ts`: `ImageContent` type, update `RpcCommand`
+   - `web/src/components/ChatPanel.tsx`: paste handler, thumbnail strip, images in onSend
+   - `web/src/components/ChatPanel.css`: thumbnail styles
+   - Prove with: `npm --prefix web run build` exits 0; DevTools WS frame inspector shows `images` array
+
+3. **T03 — Frontend drag-resize**
+   - `web/src/components/App.tsx`: resize handle div + mouse event logic
+   - `web/src/components/App.css`: handle styles, remove hard max-height
+   - Prove with: `npm --prefix web run build` exits 0; drag handle visually adjusts panel height
+
+Final gate: `go test ./... && npm --prefix web run e2e` — 16/16 green.
 
 ### Verification Approach
 
-- **Image paste**: manual test — open chat, paste a screenshot from macOS clipboard, verify thumbnail preview appears in the input bar, send it, verify `images` array is present in the WS frame (DevTools Network→WS frame inspector)
-- **Subtask instructions**: Go test — create a task with 2 subtasks, connect WS, send first prompt, intercept the forwarded stdin JSON and verify the message field contains subtask titles. Or verify via server log — add a `log.Printf` for the injected subtask prefix. The test pattern follows existing `TestProjectTaskAgentWS_*` tests in `server_test.go`.
-- **Panel drag-resize**: manual test — drag the resize handle, verify panel expands/contracts; E2E terminal toggle test stays green confirming nothing broke
-- **Final gate**: `npm run build` + `go test ./...` + `npm run e2e` → all green
+- `go test ./...` — all packages pass (T01 adds no new test requirement beyond the existing WS tests confirming no regression; the subtask injection is an internal behavior, not easily unit-tested without a fake gsd, so a smoke test via build is sufficient)
+- `npm --prefix web run build` exits 0, 0 warnings (ESLint gate)
+- `npm --prefix web run e2e` — 16/16 green; no new E2E tests required for these features (image paste and drag-resize are not currently covered by E2E specs, and adding them would require browser clipboard APIs that Playwright supports but were not in scope for this slice)
 
 ## Common Pitfalls
 
-- **`onSend` signature change** — `ChatInputProps.onSend` currently is `(text: string) => void`. Changing it to `(text: string, images?: ImageAttachment[]) => void` is backward-compatible for callers that pass only text, but TypeScript will flag it if the interface isn't updated. Update the interface in `ChatPanel.tsx` and the call site in `ChatPanelInner.handleSend` together.
-- **Paste event fires on focused `<textarea>`** — the `onPaste` handler must be on the `<textarea>` element itself, not on a parent div. Paste events don't bubble from `<textarea>` to ancestor `<div>` reliably across browsers.
-- **Clipboard image access requires `e.preventDefault()`** — calling `e.preventDefault()` in the paste handler prevents the browser from pasting the raw image data bytes as text into the textarea (which would produce garbage). Extract the `Blob` via `e.clipboardData.items`, convert to base64, and store in state — don't let the default paste action run.
-- **Subtask query scope** — `ListTasks(projID, false)` returns ALL tasks for the project. Filter in Go by `t.ParentID != nil && *t.ParentID == taskID` and sort by `t.Position`. Do NOT issue an additional DB query — the existing ListTasks result is sufficient.
-- **firstPromptSent must be guarded by stdinMu** — `clientReaderGoroutine` already acquires `stdinMu` before writing to stdin. The `firstPromptSent` flag read/write must happen inside that same lock to avoid a race between two concurrent WS clients both sending their first message.
-- **Panel resize must clamp height** — prevent the panel from being dragged below `min-height: 120px` (can't collapse it to nothing) or above `max-height: window.innerHeight * 0.7` (can't eat the whole screen). Clamp in the `mousemove` handler.
-- **`mouseup` listener on `document`, not on the handle** — if the user drags fast and the cursor leaves the handle, `mouseup` on the handle alone won't fire. Attach `mousemove` and `mouseup` to `document` on `mousedown`, remove them on `mouseup`.
+- **`firstPromptSent` race** — two concurrent WS clients can both send their first `type:"prompt"` simultaneously. The check-and-set of `firstPromptSent` must happen inside `sess.stdinMu.Lock()` so only one goroutine performs the augmentation.
 
-## Constraints
+- **`FileReader` is async** — `item.getAsFile()` returns a `Blob`; `FileReader.readAsDataURL()` is callback-based. In the `onPaste` handler, call `e.preventDefault()`, iterate `clipboardData.items`, for each image item start a `FileReader`, and in `onload` append to the images signal. Alternatively use `blob.arrayBuffer()` + `btoa()` pattern (but `readAsDataURL` gives `data:image/png;base64,...` directly — strip the prefix for the `data` field in `ImageContent`).
 
-- No new npm packages — the S04 scope explicitly forbids them. Image base64 conversion is 5 lines of `FileReader` API. Drag-resize is 15 lines of DOM event handling.
-- `agentSession` struct changes must not break any of the 5 existing `TestProjectTaskAgentWS_*` tests — those tests mock gsd with a shell script and don't send prompts in the subtask-injection path. The `firstPromptSent` flag defaulting to `false` is backward-safe.
-- TypeScript strict mode is active — `images?: unknown[]` must be tightened to `images?: ImageAttachment[]` or the ESLint `no-explicit-any`-equivalent rule will fail the build.
+- **`max-height: 400px` on `#panel-chat-wrap`** — the current CSS has this hard constraint (written in S02). The drag-resize must remove it or the panel won't expand beyond 400px regardless of the handle position. Replace with `overflow-y: auto` and let the JS-controlled `#bottom-panel` height drive the sizing.
+
+- **`bottomPanelHeight` signal placement** — add to `state.ts` as `signal<number>(300)` (default 300px). App.tsx reads it as inline style `height: ${bottomPanelHeight.value}px` on `#bottom-panel`. Keep it in state.ts (not local App state) so it persists across re-renders.
+
+- **Mouse event cleanup** — `mousemove` and `mouseup` listeners added on `document` during drag must be removed in the `mouseup` handler. A forgotten cleanup causes zombie listeners that keep resizing after the user releases the mouse.
+
+- **Drag handle z-index** — the resize handle should sit above the kanban board content. `z-index: 10` with `position: relative` is sufficient. Don't fight the existing `#main` `overflow: hidden`.
