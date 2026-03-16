@@ -40,25 +40,21 @@ function MessageBubble({ role, content, pending }: BubbleProps) {
 
 interface ChatInputProps {
   isRunning: boolean;
-  blocked?: boolean;
   onSend: (text: string, images?: ImageContent[]) => void;
   onAbort: () => void;
 }
 
-function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+function ChatInput({ isRunning, onSend, onAbort }: ChatInputProps) {
+  const text = useSignal('');
   const imagesRef = useRef(signal<ImageContent[]>([]));
 
   function handleSend() {
-    const el = textareaRef.current;
-    if (!el) return;
-    const text = el.value.trim();
-    if (!text && imagesRef.current.value.length === 0) return;
-    el.value = '';
-    el.style.height = 'auto';
+    const trimmed = text.value.trim();
+    if (!trimmed && imagesRef.current.value.length === 0) return;
     const imgs = imagesRef.current.value;
     imagesRef.current.value = [];
-    onSend(text, imgs.length > 0 ? imgs : undefined);
+    text.value = '';
+    onSend(trimmed, imgs.length > 0 ? imgs : undefined);
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -66,13 +62,6 @@ function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
       e.preventDefault();
       handleSend();
     }
-  }
-
-  function handleInput() {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
   }
 
   function handlePaste(e: ClipboardEvent) {
@@ -111,13 +100,13 @@ function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
         </div>
       )}
       <textarea
-        ref={textareaRef}
         class="chat-input-textarea"
         placeholder={isRunning ? 'Agent is running…' : 'Message the agent (Enter to send, Shift+Enter for newline)'}
         rows={1}
-        disabled={isRunning || !!blocked}
+        disabled={isRunning}
+        value={text.value}
+        onInput={(e) => { text.value = (e.target as HTMLTextAreaElement).value; }}
         onKeyDown={handleKeyDown}
-        onInput={handleInput}
         onPaste={handlePaste}
       />
       <div class="chat-input-actions">
@@ -129,7 +118,7 @@ function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
               onClick={onAbort}
               title="Abort agent"
             >
-              ⏹ Abort
+              ⏹
             </button>
           )
           : (
@@ -139,7 +128,7 @@ function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
               onClick={handleSend}
               title="Send message"
             >
-              ↑ Send
+              ↑
             </button>
           )
         }
@@ -381,13 +370,14 @@ function ChatPanelInner({ task, project }: InnerProps) {
         <PromptWidget request={pendingUIRequest.value} onRespond={handleRespond} />
       )}
 
-      {/* Input */}
-      <ChatInput
-        isRunning={isRunning}
-        blocked={pendingUIRequest.value !== null}
-        onSend={handleSend}
-        onAbort={handleAbort}
-      />
+      {/* Input — hidden when a prompt widget is active */}
+      {!pendingUIRequest.value && (
+        <ChatInput
+          isRunning={isRunning}
+          onSend={handleSend}
+          onAbort={handleAbort}
+        />
+      )}
     </div>
   );
 }

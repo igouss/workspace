@@ -19,6 +19,7 @@
 .task-send-btn:hover { border-color: #5a9 !important; color: #5a9 !important; }
 .task-del-btn:hover { border-color: #e55 !important; color: #e55 !important; }
 .task-archive-btn:hover { border-color: #fa0 !important; color: #fa0 !important; }
+.task-card-actions .task-archive-btn:hover { border-color: #fa0 !important; color: #fa0 !important; }
 .archived-card { opacity: 0.55; border-style: dashed !important; border-color: #555 !important; }
 .child-count-badge { font-size:10px; color:#aaa; background:#2a2a3a; border-radius:3px; padding:1px 5px; }
 .task-card-highlight { animation: card-flash 1.5s ease-out forwards; }

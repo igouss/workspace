@@ -89,22 +89,39 @@ export interface ChatMessage {
   comment_type: 'agent' | 'tool' | 'user' | 'system';
 }
 
-// RpcExtensionUIRequest — discriminated union of all extension_ui_request method variants
+// RpcExtensionUIRequest — blocking UI widgets that require a response from the user
 export type RpcExtensionUIRequest =
   | { type: 'extension_ui_request'; id: string; method: 'select'; title: string; options: string[]; allowMultiple?: boolean }
   | { type: 'extension_ui_request'; id: string; method: 'confirm'; title: string; message: string }
   | { type: 'extension_ui_request'; id: string; method: 'input'; title: string; placeholder?: string }
   | { type: 'extension_ui_request'; id: string; method: 'editor'; title: string; prefill?: string };
 
+// RpcNotifyRequest — fire-and-forget notification, never blocks the UI
+export type RpcNotifyRequest = { type: 'extension_ui_request'; id: string; method: 'notify'; message: string; notifyType?: string };
+
 // AgentEvent — discriminated union of all WS event types from the server
 export type AgentEvent =
   | { type: 'agent_start' }
   | { type: 'agent_end'; success: boolean }
-  | { type: 'message_update'; delta: string }
-  | { type: 'message_end'; message: { content: Array<{ type: string; text?: string }> } }
+  | {
+      type: 'message_update';
+      assistantMessageEvent: {
+        type: 'text_start' | 'text_delta' | 'text_end';
+        contentIndex?: number;
+        delta?: string;    // only present when type === 'text_delta'
+        content?: string;  // only present when type === 'text_end'
+      };
+      message: { content: Array<{ type: string; text?: string }> };
+    }
+  | { type: 'message_start'; message: { role: string } }
+  | { type: 'message_end'; message: { role: string; content: Array<{ type: string; text?: string }> } }
+  | { type: 'turn_start' }
+  | { type: 'turn_end' }
+  | { type: 'response'; command: string; success: boolean }
   | { type: 'tool_execution_start'; toolName: string; arguments: Record<string, unknown> }
   | { type: 'tool_execution_end'; toolName: string; isError: boolean }
-  | RpcExtensionUIRequest;
+  | RpcExtensionUIRequest
+  | RpcNotifyRequest;
 
 // ImageContent — base64-encoded image for inclusion in prompt commands
 export interface ImageContent {

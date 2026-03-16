@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks';
-import { activeProject, tasks, loadTasks, loadLabels, agentRunning } from '../state';
+import { activeProject, tasks, loadTasks, loadLabels, agentRunning, activeChatTask } from '../state';
 
 /**
  * Opens an EventSource for the active project's events endpoint.
@@ -31,6 +31,9 @@ export function useSSE(): void {
             const p = evt.payload as { id?: number } | undefined;
             if (p?.id !== undefined) {
               tasks.value = tasks.value.filter(t => t.id !== p.id);
+              if (activeChatTask.value?.id === p.id) {
+                activeChatTask.value = null;
+              }
             } else {
               loadTasks();
             }

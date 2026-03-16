@@ -72,7 +72,20 @@ export function TaskModal() {
   async function handleDelete() {
     const project = activeProject.value;
     if (!project || !task) return;
-    await deleteTask(project, task.id);
+    let cascade = false;
+    if (task.child_count > 0) {
+      const ok = window.confirm(
+        `"${task.title}" has ${task.child_count} child task${task.child_count === 1 ? '' : 's'}. Delete them too?`
+      );
+      if (!ok) return;
+      cascade = true;
+    }
+    await deleteTask(project, task.id, cascade);
+    // Clear chat if active task is the deleted parent or one of its children
+    const active = activeChatTask.value;
+    if (active && (active.id === task.id || (cascade && active.parent_id === task.id))) {
+      activeChatTask.value = null;
+    }
     await loadTasks();
     modalTask.value = null;
   }

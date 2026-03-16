@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
-import type { ChatMessage, AgentEvent, RpcCommand, RpcExtensionUIRequest } from '../types';
+import type { ChatMessage, AgentEvent, RpcCommand, RpcExtensionUIRequest, RpcNotifyRequest } from '../types';
 import { getComments, } from '../api';
 import { agentRunning } from '../state';
 
@@ -151,11 +151,14 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
           break;
         }
         case 'message_update': {
-          pendingDelta.value = pendingDelta.value + evt.delta;
+          if (evt.assistantMessageEvent.type === 'text_delta' && evt.assistantMessageEvent.delta) {
+            pendingDelta.value = pendingDelta.value + evt.assistantMessageEvent.delta;
+          }
           break;
         }
         case 'message_end': {
-          // Finalize pending delta into a message bubble
+          // Only finalize assistant messages — user messages are added optimistically
+          if (evt.message.role !== 'assistant') break;
           const content = evt.message.content
             .filter(c => c.type === 'text')
             .map(c => c.text ?? '')
@@ -172,6 +175,11 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
           pendingDelta.value = '';
           break;
         }
+        case 'turn_start':
+        case 'turn_end':
+        case 'message_start':
+        case 'response':
+          break;
         case 'tool_execution_start': {
           pendingToolNameRef.current = evt.toolName;
           break;
@@ -189,9 +197,22 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
           pendingToolNameRef.current = '';
           break;
         }
-        case 'extension_ui_request':
-          pendingUIRequest.value = evt;
+        case 'extension_ui_request': {
+          const uiEvt = evt as RpcExtensionUIRequest | RpcNotifyRequest;
+          if (uiEvt.method === 'notify') {
+            // Fire-and-forget notification — push as system message, don't block UI
+            const notifyMsg: ChatMessage = {
+              id: `notify-${Date.now()}`,
+              role: 'system',
+              content: uiEvt.message,
+              comment_type: 'system',
+            };
+            messages.value = [...messages.value, notifyMsg];
+          } else {
+            pendingUIRequest.value = uiEvt;
+          }
           break;
+        }
         default:
           break;
       }
