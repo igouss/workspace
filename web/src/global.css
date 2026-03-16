@@ -18,10 +18,11 @@ body {
   overflow: hidden;
 }
 /* Preact mounts into <div id="app"> which is the only body child.
-   Sidebar is position:fixed overlay; #main fills full viewport width. */
+   Sidebar is a flex child; #main fills remaining width. */
 #app {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  width: 100%;
   height: 100vh;
   overflow: hidden;
 }

@@ -17,23 +17,21 @@ interface Props {
 export function KanbanBoard({ onCardClick }: Props) {
   const all = tasks.value;
   return (
-    <div id="kanban-area">
-      <div id="kanban-board">
-        {COLUMNS.map(col => {
-          const colTasks = all.filter(
-            t => t.status === col.status && (showArchived.value || !t.archived)
-          );
-          return (
-            <KanbanColumn
-              key={col.status}
-              status={col.status}
-              label={col.label}
-              tasks={colTasks}
-              onCardClick={onCardClick}
-            />
-          );
-        })}
-      </div>
+    <div id="kanban-board">
+      {COLUMNS.map(col => {
+        const colTasks = all.filter(
+          t => t.status === col.status && (showArchived.value || !t.archived)
+        );
+        return (
+          <KanbanColumn
+            key={col.status}
+            status={col.status}
+            label={col.label}
+            tasks={colTasks}
+            onCardClick={onCardClick}
+          />
+        );
+      })}
     </div>
   );
 }
