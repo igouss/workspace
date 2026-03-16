@@ -71,9 +71,10 @@ export function updateTask(
   );
 }
 
-export function deleteTask(project: string, id: number): Promise<void> {
+export function deleteTask(project: string, id: number, cascade = false): Promise<void> {
+  const qs = cascade ? '?cascade=true' : '';
   return fetch(
-    `${BASE}/projects/${encodeURIComponent(project)}/tasks/${id}`,
+    `${BASE}/projects/${encodeURIComponent(project)}/tasks/${id}${qs}`,
     { method: 'DELETE' }
   ).then(() => undefined);
 }

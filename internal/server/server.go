@@ -699,8 +699,15 @@ func (s *Server) handleProjectTask(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(taskResult)
 
 	case http.MethodDelete:
-		if err := s.db.DeleteTask(taskID, proj.ID); err != nil {
-			log.Printf("handleProjectTask DELETE: DeleteTask %d: %v", taskID, err)
+		cascade := r.URL.Query().Get("cascade") == "true"
+		var err error
+		if cascade {
+			err = s.db.DeleteTaskWithChildren(taskID, proj.ID)
+		} else {
+			err = s.db.DeleteTask(taskID, proj.ID)
+		}
+		if err != nil {
+			log.Printf("handleProjectTask DELETE: %v", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}

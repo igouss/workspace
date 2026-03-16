@@ -53,7 +53,7 @@ func (db *DB) ListTasks(projectID int64, includeArchived bool) ([]Task, error) {
 	q := `SELECT id, project_id, title, description, status, position,
 		        assignee_id, due_date, created_by, created_at, updated_at,
 		        parent_id, archived
-		 FROM tasks WHERE project_id = ?`
+		 FROM tasks WHERE project_id = ? AND deleted = 0`
 	if !includeArchived {
 		q += ` AND archived = 0`
 	}
@@ -176,14 +176,27 @@ func (db *DB) UpdateTask(id, projectID int64, title, description, status string,
 	return db.GetTask(id, projectID)
 }
 
-// DeleteTask removes a task scoped to project. Cascades to task_labels.
+// DeleteTask soft-deletes a task by setting deleted=1. The row is retained in the DB.
 func (db *DB) DeleteTask(id, projectID int64) error {
 	_, err := db.db.Exec(
-		`DELETE FROM tasks WHERE id = ? AND project_id = ?`,
+		`UPDATE tasks SET deleted=1, updated_at=unixepoch() WHERE id = ? AND project_id = ?`,
 		id, projectID,
 	)
 	if err != nil {
 		return fmt.Errorf("DeleteTask: %w", err)
+	}
+	return nil
+}
+
+// DeleteTaskWithChildren soft-deletes a task and all its direct children.
+func (db *DB) DeleteTaskWithChildren(id, projectID int64) error {
+	_, err := db.db.Exec(
+		`UPDATE tasks SET deleted=1, updated_at=unixepoch()
+         WHERE (id = ? AND project_id = ?) OR parent_id = ?`,
+		id, projectID, id,
+	)
+	if err != nil {
+		return fmt.Errorf("DeleteTaskWithChildren: %w", err)
 	}
 	return nil
 }

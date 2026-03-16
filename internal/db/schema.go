@@ -64,6 +64,7 @@ func applySchema(db *sql.DB) error {
 	migrations := []string{
 		`ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id)`,
 		`ALTER TABLE tasks ADD COLUMN archived  INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tasks ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0`,
 		`CREATE TABLE IF NOT EXISTS task_comments (
 			id           INTEGER PRIMARY KEY,
 			task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
