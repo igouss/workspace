@@ -15,6 +15,12 @@ export const agentRunning = signal<Set<number>>(new Set<number>());
 // Right:  agentLogLines.value = { ...agentLogLines.value, [id]: lines }
 export const agentLogLines = signal<Record<number, string[]>>({});
 
+// Chat / bottom panel state
+// activeChatTask: the task currently shown in the ChatPanel (set on card click / modal open)
+export const activeChatTask = signal<Task | null>(null);
+// bottomPanelTab: which tab is active in the bottom panel
+export const bottomPanelTab = signal<'chat' | 'terminal'>('terminal');
+
 // ── Module-level signals ──────────────────────────────────────────────────────
 
 export const activeProject = signal<string | null>(

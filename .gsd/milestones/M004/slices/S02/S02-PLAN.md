@@ -52,6 +52,14 @@ curl -sf http://localhost:7691/workspace/api/projects/workspace/tasks/1/comments
 # import { renderDiff } from './lib/markdown'; renderDiff("- old\n+ new")
 # Expected: string containing <pre class="diff-block"> with .diff-removed and .diff-added spans
 
+# WS hook failure-path diagnostic (browser console after opening a task Chat panel):
+# 1. In DevTools → Network → WS — verify a WebSocket to /agent/ws is opened
+# 2. If connected.value === false after 3s, WS failed to upgrade — check server logs for 4xx/5xx
+# 3. Close the server and confirm the panel shows disconnected state (header indicator goes red/grey)
+#    then restart — panel should auto-reconnect within 3s (reconnect timer fires)
+# 4. Force a bad project name and confirm getComments() failure is swallowed silently
+#    (no unhandled rejection in console; messages.value starts as empty array)
+
 # Browser smoke (manual — against live server on :7691):
 # 1. npm --prefix web run build && go run . -port 7691
 # 2. Open task → Chat tab visible at bottom panel
@@ -82,7 +90,7 @@ curl -sf http://localhost:7691/workspace/api/projects/workspace/tasks/1/comments
   - Verify: `npm run build` exits 0 (zero warnings, TypeScript clean)
   - Done when: build passes with the four new types, two new API functions, and renderDiff callable from any component
 
-- [ ] **T02: `useAgentWS` hook + state signals** `est:1h`
+- [x] **T02: `useAgentWS` hook + state signals** `est:1h`
   - Why: Core WS logic — seeds from REST comments, opens WebSocket per task, accumulates per-token deltas in a signal without O(n²) re-renders, updates `agentRunning` on agent lifecycle events.
   - Files: `web/src/hooks/useAgentWS.ts` (new), `web/src/state.ts`
   - Do: Add `activeChatTask = signal<Task | null>(null)` and `bottomPanelTab = signal<'chat' | 'terminal'>('terminal')` to state.ts. Build `useAgentWS(projectName, taskId)` hook: use `useRef(signal(...))` for stable `messages`, `pendingDelta`, `connected` signals; on mount call `getComments` and map results to `ChatMessage[]`; open WS to `/workspace/api/projects/{name}/tasks/{id}/agent/ws` using `ws:` or `wss:` based on `window.location.protocol`; dispatch on event type (agent_start → add to agentRunning, agent_end → remove from agentRunning, message_update → `pendingDelta += delta`, message_end → push to messages + clear delta, tool_execution_start → stash toolName in ref, tool_execution_end → push tool summary message); on WS close schedule 3s reconnect unless cleanup has run; cleanup closes WS. Return `{ messages, pendingDelta, connected, send }`.
