@@ -5,7 +5,7 @@ export default defineConfig({
   outputDir: './test-results',
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: 'http://localhost:7690',
+    baseURL: 'http://localhost:7691',
   },
   projects: [
     {
@@ -14,10 +14,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'go run . -port 7690',
-    url: 'http://localhost:7690/workspace',
+    command: 'npm --prefix web run build && go run . -port 7691',
+    url: 'http://localhost:7691/workspace/api/projects',
     reuseExistingServer: !process.env.CI,
     cwd: '../',
-    timeout: 60000,
+    timeout: 90000,
   },
 });

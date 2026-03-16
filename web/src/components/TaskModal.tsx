@@ -5,7 +5,7 @@ import type { TaskStatus } from '../types';
 import { LabelManager } from './LabelManager';
 import './TaskModal.css';
 import { SubtaskPanel } from './SubtaskPanel';
-import { AgentPanel } from './AgentPanel';
+import { activeChatTask, bottomPanelTab } from '../state';
 import { renderMarkdown } from '../lib/markdown';
 
 export function TaskModal() {
@@ -175,7 +175,6 @@ export function TaskModal() {
                 parentId={parentId}
                 onParentChange={setParentId}
               />
-              <AgentPanel task={task} />
             </>
           )}
 
@@ -184,6 +183,19 @@ export function TaskModal() {
         <div id="ticket-footer">
           {/* #modal-save / #modal-delete kept for E2E */}
           <button id="modal-delete" type="button" onClick={handleDelete}>Delete</button>
+          <button
+            id="modal-open-chat"
+            type="button"
+            onClick={() => {
+              if (task) {
+                activeChatTask.value = task;
+                bottomPanelTab.value = 'chat';
+                modalTask.value = null;
+              }
+            }}
+          >
+            Open Chat ↓
+          </button>
           <button id="modal-save" type="button" onClick={handleSave}>Save</button>
         </div>
 

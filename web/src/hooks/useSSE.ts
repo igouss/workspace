@@ -1,5 +1,5 @@
 import { useEffect } from 'preact/hooks';
-import { activeProject, tasks, loadTasks, loadLabels, agentRunning, agentLogLines } from '../state';
+import { activeProject, tasks, loadTasks, loadLabels, agentRunning } from '../state';
 
 /**
  * Opens an EventSource for the active project's events endpoint.
@@ -36,16 +36,6 @@ export function useSSE(): void {
             }
           } else if (evt.type === 'label_created') {
             loadLabels();
-          } else if (evt.type === 'agent_log') {
-            // payload: { task_id: number; line: string }
-            const p = evt.payload as { task_id?: number; line?: string } | undefined;
-            if (p?.task_id !== undefined && p.line !== undefined) {
-              const existing = agentLogLines.value[p.task_id] ?? [];
-              agentLogLines.value = {
-                ...agentLogLines.value,
-                [p.task_id]: [...existing, p.line],
-              };
-            }
           } else if (evt.type === 'agent_done') {
             // payload: { task_id: number }
             const p = evt.payload as { task_id?: number } | undefined;

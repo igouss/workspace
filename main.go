@@ -1,7 +1,9 @@
 package main
 
 import (
+	"embed"
 	"flag"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -13,6 +15,9 @@ import (
 	"workspace-manager/internal/server"
 	"workspace-manager/internal/sse"
 )
+
+//go:embed web/dist
+var webDist embed.FS
 
 func main() {
 	port := flag.String("port", "7690", "listen port")
@@ -42,9 +47,16 @@ func main() {
 	}
 	projectsRoot := filepath.Join(home, "IdeaProjects")
 
+	// Serve the pre-built SPA from the embedded web/dist directory.
+	// Sub-FS strips the "web/dist" prefix so the file server root is the dist dir.
+	distFS, err := fs.Sub(webDist, "web/dist")
+	if err != nil {
+		log.Fatalf("fs.Sub web/dist: %v", err)
+	}
+
 	mgr := manager.New()
 	broker := sse.NewBroker()
-	srv := server.New(mgr, database, projectsRoot, broker)
+	srv := server.New(mgr, database, projectsRoot, broker, distFS)
 	handler := auth.Middleware(database)(srv)
 
 	log.Printf("Listening on :%s", *port)

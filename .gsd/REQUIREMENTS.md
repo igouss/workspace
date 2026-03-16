@@ -278,8 +278,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S01
 - Supporting slices: M004/S02, M004/S03
-- Validation: unmapped
-- Notes: nhooyr.io/websocket v1.8.17 added to go.mod. Replaces the SSE agent_log mechanism for agent events.
+- Validation: validated (M004/S01 — WS endpoint live; agentSession struct; runSessionGoroutine broadcasts gsd stdout; 5 WS tests prove connect+stream, advances, comment persistence, multi-client fan-out, goroutine cleanup)
+- Notes: nhooyr.io/websocket v1.8.17. Replaces SSE agent_log. extension_ui_request/response round-trip deferred to S03 for full proof.
 
 ### R028 — Task Comments Persistence
 - Class: continuity
@@ -289,8 +289,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S01
 - Supporting slices: M004/S02
-- Validation: unmapped
-- Notes: New `task_comments` table. User can also POST comments manually (UAT notes). comment_type field distinguishes agent/user/system comments.
+- Validation: validated (M004/S01 — task_comments table present; CreateComment on message_end/tool_execution_end proven; ListComments returns ordered non-nil slice; GET/POST /comments REST endpoints tested including 404 on missing task)
+- Notes: comment_type field: "agent", "tool", "user". message_update (per-token) events NOT stored — only message_end and tool_execution_end (D064).
 
 ### R029 — Rich Agent Response Rendering
 - Class: primary-user-loop
@@ -300,7 +300,7 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S02
 - Supporting slices: none
-- Validation: unmapped
+- Validation: validated (M004/S02 — renderDiff implemented in lib/markdown.ts; marked.use override routes diff/patch blocks through renderDiff; .diff-added/.diff-removed/.diff-hunk CSS classes applied; MessageBubble renders agent/user content via renderMarkdown(); npm run build exits 0; integrated into ChatPanel)
 - Notes: `marked` + `DOMPurify` already in package.json. Diff rendering implemented from scratch (~50 lines).
 
 ### R030 — Interactive Prompt Widgets
@@ -311,8 +311,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S03
 - Supporting slices: M004/S01
-- Validation: unmapped
-- Notes: Covers select (multi-choice), confirm (yes/no), input (text field), editor (textarea). Timeout + cancelled:true on WS disconnect.
+- Validation: validated (M004/S03 — TestProjectTaskAgentWS_ExtensionUIRoundTrip proves full WS→stdin round-trip; PromptWidget renders 4 variants; ChatInput blocked while widget active; TypeScript discriminated union; 16/16 E2E green)
+- Notes: Covers select (multi-choice), confirm (yes/no), input (text field), editor (textarea). Timeout + cancelled:true on WS disconnect deferred to S04/later.
 
 ### R031 — Image Paste in Chat Input
 - Class: differentiator
@@ -322,8 +322,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S04
 - Supporting slices: none
-- Validation: unmapped
-- Notes: gsd RPC `prompt` command accepts `images?: ImageContent[]`. Paste event → Blob → base64 data URI.
+- Validation: validated (M004/S04 — ImageContent interface in types.ts; handlePaste wired in ChatInput with FileReader async base64 encoding; thumbnail strip renders on paste with per-image remove buttons; images spread into RpcCommand on send; npm run build exits 0 zero warnings; 16/16 E2E green)
+- Notes: gsd RPC `prompt` command accepts `images?: ImageContent[]`. Paste event → Blob → base64 data URI. Image-only send (empty text) is supported.
 
 ### R032 — Kanban Workflow Automation
 - Class: primary-user-loop
@@ -333,8 +333,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S01
 - Supporting slices: none
-- Validation: unmapped
-- Notes: Existing auto-advance logic in runAgentGoroutine extended. agent_start event triggers the first advance.
+- Validation: validated (M004/S01 — agent_start → in_progress proven by TestProjectTaskAgentWS_AgentStartAdvance; agent_end → testing proven by TestProjectTaskAgentWS_AutoAdvance; both hardcoded, not nextStatus(), per D069)
+- Notes: Both status transitions hardcoded (not nextStatus()) — see D069. SSE agent_started/agent_done still fire for board-level observability.
 
 ### R033 — Chat / Terminal Panel Toggle
 - Class: primary-user-loop
@@ -344,8 +344,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S02
 - Supporting slices: M004/S04
-- Validation: unmapped
-- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel.
+- Validation: validated (M004/S04 — drag-resize handle present with ns-resize cursor; bottomPanelHeight signal drives #bottom-panel inline style; height clamped [100, 800]px; max-height constraint removed from #panel-chat-wrap; 16/16 E2E green)
+- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel. Drag-resize fully delivered in S04.
 
 ### R034 — Subtask-as-Instructions Prompt Building
 - Class: primary-user-loop
@@ -355,8 +355,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S04
 - Supporting slices: M004/S01
-- Validation: unmapped
-- Notes: Subtasks fetched from existing child_count / parent_id data. Appended as a markdown list after task description.
+- Validation: validated (M004/S04 — ListChildTasks in db/tasks.go; firstPromptSent bool on agentSession; check+set inside stdinMu.Lock() prevents race; ## Subtasks markdown prefix prepended to first prompt only; DB error logged and swallowed; go test ./... passes)
+- Notes: Subtasks fetched via ListChildTasks(parentID). Injected as `## Subtasks\n\n- title\n...\n\n` prefix before user message. First-prompt-only gate is race-safe per D078.
 
 ### R035 — User-Postable Task Comments
 - Class: primary-user-loop
@@ -366,8 +366,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S01
 - Supporting slices: M004/S02
-- Validation: unmapped
-- Notes: POST /comments endpoint. comment_type = "user". Rendered differently from agent messages in the chat panel.
+- Validation: validated (M004/S01 — POST /workspace/api/projects/{name}/tasks/{id}/comments handler live; accepts body+comment_type; returns 201 with created Comment; author from Tailscale-User-Login header; TestProjectTaskComments_CreateAndList passes)
+- Notes: comment_type = "user". Rendered differently from agent messages in S02.
 
 ## Out of Scope
 
@@ -419,15 +419,15 @@ This file is the explicit capability and coverage contract for the project.
 | R024 | quality-attribute | active | M003/S01 | M003/S05 | validated (M003/S01) |
 | R025 | quality-attribute | active | M003/S03 | M003/S04 | validated (M003/S03) |
 | R026 | quality-attribute | active | M003/S02 | none | validated (M003/S02) |
-| R027 | primary-user-loop | active | M004/S01 | M004/S02, S03 | unmapped |
-| R028 | continuity | active | M004/S01 | M004/S02 | unmapped |
-| R029 | primary-user-loop | active | M004/S02 | none | unmapped |
-| R030 | primary-user-loop | active | M004/S03 | M004/S01 | unmapped |
-| R031 | differentiator | active | M004/S04 | none | unmapped |
-| R032 | primary-user-loop | active | M004/S01 | none | unmapped |
-| R033 | primary-user-loop | active | M004/S02 | M004/S04 | unmapped |
-| R034 | primary-user-loop | active | M004/S04 | M004/S01 | unmapped |
-| R035 | primary-user-loop | active | M004/S01 | M004/S02 | unmapped |
+| R027 | primary-user-loop | active | M004/S01 | M004/S02, S03 | validated (M004/S01) |
+| R028 | continuity | active | M004/S01 | M004/S02 | validated (M004/S01) |
+| R029 | primary-user-loop | active | M004/S02 | none | validated (M004/S02) |
+| R030 | primary-user-loop | active | M004/S03 | M004/S01 | validated (M004/S03) |
+| R031 | differentiator | active | M004/S04 | none | validated (M004/S04) |
+| R032 | primary-user-loop | active | M004/S01 | none | validated (M004/S01) |
+| R033 | primary-user-loop | active | M004/S02 | M004/S04 | validated (M004/S02) |
+| R034 | primary-user-loop | active | M004/S04 | M004/S01 | validated (M004/S04) |
+| R035 | primary-user-loop | active | M004/S01 | M004/S02 | validated (M004/S01) |
 | R018 | differentiator | deferred | none | none | unmapped |
 | R019 | differentiator | deferred | none | none | unmapped |
 | R020 | anti-feature | out-of-scope | none | none | n/a |
@@ -437,5 +437,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 31
 - Mapped to slices: 31
-- Validated: 22 (R001–R017, R022–R026)
+- Validated: 31 (R001–R017, R022–R035)
 - Unmapped active requirements: 0

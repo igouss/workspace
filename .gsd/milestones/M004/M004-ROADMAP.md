@@ -53,16 +53,16 @@ This milestone is complete only when all are true:
 
 ## Slices
 
-- [ ] **S01: WebSocket Proxy + Comments + Workflow Backend** `risk:high` `depends:[]`
+- [x] **S01: WebSocket Proxy + Comments + Workflow Backend** `risk:high` `depends:[]`
   > After this: `wscat` connects to `/agent/ws?task=N`, sends `{"type":"prompt","message":"hello"}`, receives agent events streamed as JSON lines; task card auto-moves to in_progress then testing; comments appear in DB via `GET /comments`
 
-- [ ] **S02: Chat Panel + History + Rich Rendering** `risk:medium` `depends:[S01]`
+- [x] **S02: Chat Panel + History + Rich Rendering** `risk:medium` `depends:[S01]`
   > After this: Open task → Chat tab appears at bottom panel → existing comment history loads → type a message → response streams in with markdown headers, bold/italic, code blocks, and unified diff hunks properly color-coded; toggle between Chat and Terminal tabs works
 
-- [ ] **S03: Interactive Prompt Widgets** `risk:medium` `depends:[S02]`
+- [x] **S03: Interactive Prompt Widgets** `risk:medium` `depends:[S02]`
   > After this: When GSD issues a multi-choice prompt or confirmation, a widget renders inline in the chat stream — user clicks an option and gsd continues without breaking the conversation
 
-- [ ] **S04: Image Paste + Subtask Instructions + Panel Polish** `risk:low` `depends:[S02]`
+- [x] **S04: Image Paste + Subtask Instructions + Panel Polish** `risk:low` `depends:[S02]`
   > After this: Paste a screenshot into the chat input → thumbnail preview appears → send → image travels to gsd; drag the panel resize handle to adjust height; subtask titles prepended to agent prompt automatically; all 16 E2E tests green
 
 ## Boundary Map

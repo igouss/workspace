@@ -21,7 +21,7 @@ func openTestDB(t testing.TB) *DB {
 }
 
 // TestOpenCreatesSchema verifies that Open applies the full schema: exactly
-// 5 tables (labels, projects, task_labels, tasks, users) must exist.
+// 6 tables (labels, projects, task_comments, task_labels, tasks, users) must exist.
 func TestOpenCreatesSchema(t *testing.T) {
 	d := openTestDB(t)
 
@@ -39,8 +39,8 @@ func TestOpenCreatesSchema(t *testing.T) {
 		}
 		tables = append(tables, name)
 	}
-	if len(tables) != 5 {
-		t.Errorf("expected 5 tables, got %d: %v", len(tables), tables)
+	if len(tables) != 6 {
+		t.Errorf("expected 6 tables, got %d: %v", len(tables), tables)
 	}
 }
 

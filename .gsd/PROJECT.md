@@ -10,7 +10,7 @@ A developer opens the browser, picks a project, sees the shared team board for t
 
 ## Current State
 
-Deployed at `:7690` (behind Caddy at `/workspace`). M001 and M002 complete. All 17 active requirements (R001–R017) validated.
+Deployed at `:7690` (behind Caddy at `/workspace`). M001, M002, M003, and M004 complete. All 31 active requirements (R001–R035) validated.
 
 Working features:
 - **Multi-project switcher** — sidebar lists all git repos in ~/IdeaProjects/, URL `?project=name` drives active project
@@ -29,9 +29,9 @@ Working features:
 - **Parent/child task hierarchy** — parent_id FK; child count badge (▸ N subtask(s)); modal: subtask list + parent picker (self/cycle guard) + parent link + Add Subtask; scroll-to-parent with flash animation
 - **Quake terminal** — ~ key toggles terminal slide up/down; CMD/TERM mode badge always visible; double-ESC mode switch; maximize overlay (CSS position:fixed, not Fullscreen API); focus-trap div pattern for cross-origin iframe keyboard isolation
 - **GSD Doc Viewer** — GET /gsd/files, /gsd/file, /gsd/structure; sidebar Board/GSD tab; expand/collapse file tree; ✓/○ structure accordion; inline markdown viewer; ← Board restores kanban; path traversal blocked
-- **GSD Agent Integration** — POST /tasks/{id}/agent spawns gsd subprocess in project dir; stdout streams as agent_log SSE events into modal log panel; agent_end sentinel triggers PUT auto-advance to next status column; DELETE /tasks/{id}/agent sends SIGTERM (idempotent); ▶ Run button on all task cards with ⟳ Running indicator and teal border; Abort button in modal; 409 on double-run; 503 when gsd not in PATH
+- **GSD Agent Chat** — WebSocket endpoint per task (`/agent/ws`); bidirectional proxy to gsd-2 RPC process; Chat panel at bottom of workspace with full conversation history (loaded from task_comments SQLite table); streamed responses with markdown + diff rendering; interactive prompt widgets (select/confirm/input/editor) render inline when gsd issues extension_ui_request; image paste (base64) sent to agent; agent_start → task auto-advances to in_progress; agent_end → task auto-advances to testing; subtask titles injected into first prompt; drag-resize bottom panel with Chat/Terminal tab toggle
 
-M003 in progress: migrating frontend from vanilla JS monolith to Vite + TypeScript + Preact, with Playwright E2E tests and lint enforcement baked into the build pipeline. S01 complete — 16-test Playwright suite passes green against vanilla JS app, safety net in place. S02 complete — Vite scaffold built, Go server refactored to `fs.FS` embed + SPA routing, CMake pipeline wired, all proof contracts verified. S03 complete — full app layout renders from Preact: sidebar project list, project switching, session panel, board header with quick-create, 4-column kanban with task cards (labels, badges, archive button, child count badge), modal stub; 8 E2E tests pass green; all 22 active requirements validated. S04 complete — full interactivity layer: TaskModal (all fields, save/delete/close/Escape), LabelManager, SubtaskPanel, AgentPanel, useSSE (EventSource with project-switch cleanup), useDragDrop (cross-column + reorder), QuakeTerminal (toggle/maximize), GSDPanel (sidebar tree+structure), GSDViewer (markdown content pane), lib/markdown.ts; all 16 E2E tests pass green; build clean. S05 next: GSD Viewer + Agent + final E2E green confirmation.
+M003 complete: frontend fully migrated from vanilla JS monolith to Vite + TypeScript + Preact with Playwright E2E tests and lint enforcement. M004 complete: bidirectional agent chat panel with WebSocket proxy, persistent comment history, interactive prompt widgets, image paste, markdown/diff rendering, kanban workflow automation (agent_start→in_progress, agent_end→testing), drag-resize bottom panel, and subtask injection into first agent prompt. All 31 active requirements validated. 16/16 E2E tests green.
 
 ## Architecture / Key Patterns
 
@@ -39,7 +39,7 @@ M003 in progress: migrating frontend from vanilla JS monolith to Vite + TypeScri
 - `internal/manager` — tmux subprocess wrapper; slug-based session namespacing (`{slug}_{session}`)
 - `internal/projects` — `Discover(root)` scans for `.git` dirs; returns `[]Project{Name, Path}`
 - `internal/kanban` — task store (JSON → SQLite in M001)
-- `internal/db` — SQLite layer: users, projects (S01+S02), tasks/labels (S03), parent_id/archived (M002/S01)
+- `internal/db` — SQLite layer: users, projects (S01+S02), tasks/labels (S03), parent_id/archived (M002/S01), task_comments (M004/S01)
 - `internal/auth` — middleware: `Tailscale-User-Login` header → auto-provision user → attach to context
 - `internal/server` — HTTP mux; routes for sessions, tasks, projects, GSD endpoints, agent endpoints
 - `web/` — frontend: Vite + TypeScript + Preact (M003); previously a single vanilla JS `web/index.html`
@@ -89,7 +89,7 @@ The `workspace-frontend.service` unit hardcodes this path — update it if the N
 
 ## Capability Contract
 
-See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active requirements (R001–R017) are validated. R022–R026 are active for M003.
+See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 31 active requirements (R001–R035) are validated.
 
 ## Milestone Sequence
 
@@ -105,9 +105,13 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active r
   - [x] S03: Parent/Child Task UI — complete (archive toggle, child count badge, parent picker, subtask list, scroll-to-parent highlight)
   - [x] S04: GSD Doc Viewer + Navigation Panel — complete (3 GSD endpoints, sidebar tab, file tree, structure panel, markdown viewer)
   - [x] S05: GSD Agent Integration — complete (subprocess spawn, SSE streaming, auto-advance on agent_end, Abort, 4 contract tests)
-- [ ] M003: Frontend Architecture Migration — Vite + TypeScript + Preact, Playwright E2E tests, lint enforcement in build pipeline
+- [x] M003: Frontend Architecture Migration — Vite + TypeScript + Preact, Playwright E2E tests, lint enforcement in build pipeline
   - [x] S01: Playwright E2E Test Suite — complete (16-test suite, all pass against vanilla JS app at :7690)
   - [x] S02: Vite Scaffold + Go Embed Change — complete (Vite 7.3.1 + Preact scaffold, Go fs.FS embed + SPA routing, CMake pipeline, all proof contracts verified)
   - [x] S03: Core Layout Components — complete (sidebar, session panel, board header, 4-column kanban with task cards + modal stub; 8 E2E tests pass green)
   - [x] S04: Modals, SSE, Drag-Drop, Terminal — complete (TaskModal, LabelManager, SubtaskPanel, AgentPanel, useSSE, useDragDrop, QuakeTerminal, GSDPanel, GSDViewer, lib/markdown.ts; all 16 E2E tests pass green)
-- [ ] M004: Agent Chat Interface & Kanban Workflow Integration — bidirectional GSD chat panel, persistent comment history, interactive prompt widgets, image paste, diff rendering, kanban workflow automation
+- [x] M004: Agent Chat Interface & Kanban Workflow Integration — bidirectional GSD chat panel, persistent comment history, interactive prompt widgets, image paste, diff rendering, kanban workflow automation
+  - [x] S01: WebSocket Proxy + Comments + Workflow Backend — complete (agentSession WS proxy, task_comments table, GET/POST /comments REST, agent_start→in_progress, agent_end→testing; 13 tests pass, 16/16 E2E green)
+  - [x] S02: Chat Panel + History + Rich Rendering — complete (useAgentWS hook, ChatPanel with MessageBubble/ChatInput, display:none tab isolation, renderDiff with marked override, AgentPanel removed; 16/16 E2E green)
+  - [x] S03: Interactive Prompt Widgets — complete (RpcExtensionUIRequest discriminated union, pendingUIRequest signal, PromptWidget 4 variants, ChatInput blocking, TestProjectTaskAgentWS_ExtensionUIRoundTrip passes, D077 double-reader bug fixed; 16/16 E2E green)
+  - [x] S04: Image Paste + Subtask Instructions + Panel Polish — complete (ListChildTasks + firstPromptSent injection, ImageContent type + handlePaste + thumbnail strip, bottomPanelHeight signal + drag-resize handle; all 31 requirements validated; 16/16 E2E green)

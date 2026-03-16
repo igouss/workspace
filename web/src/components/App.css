@@ -1,1 +1,75 @@
 #main { flex: 1; display: flex; flex-direction: column; min-width: 0; overflow: hidden; width: 100%; }
+
+/* Bottom panel: chat + terminal tabbed container */
+#bottom-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
+}
+
+/* Tab bar */
+#panel-tabs {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  background: var(--bg-secondary, #1e1e1e);
+  border-top: 1px solid var(--border, #333);
+  border-bottom: 1px solid var(--border, #333);
+  padding: 0 8px;
+}
+
+.panel-tab {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--text-muted, #888);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 4px 12px;
+  margin-bottom: -1px;
+  transition: color 0.15s, border-color 0.15s;
+}
+
+.panel-tab:hover {
+  color: var(--text, #ccc);
+}
+
+.panel-tab--active {
+  color: var(--accent, #7aa2f7);
+  border-bottom-color: var(--accent, #7aa2f7);
+  font-weight: 600;
+}
+
+/* Drag-resize handle between kanban area and bottom panel */
+.panel-resize-handle {
+  height: 4px;
+  background: var(--border, #333);
+  cursor: ns-resize;
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+.panel-resize-handle:hover {
+  background: var(--accent, #7aa2f7);
+}
+
+/* Chat wrapper: fill available space, flex column for ChatPanel */
+#panel-chat-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Terminal wrapper */
+#panel-terminal-wrap {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Suppress double top border when terminal is inside the panel */
+#bottom-panel #terminal-area {
+  border-top: none;
+}

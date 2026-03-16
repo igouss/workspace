@@ -69,3 +69,55 @@ export interface GSDMilestone {
 export interface GSDStructure {
   milestones: GSDMilestone[];
 }
+
+// Comment — mirrors db.Comment JSON shape from the server
+export interface Comment {
+  id: number;
+  task_id: number;
+  author: string;
+  role: string;
+  body: string;
+  comment_type: 'agent' | 'tool' | 'user';
+  created_at: string;
+}
+
+// ChatMessage — unified representation for the chat UI (seeded from DB + live streaming)
+export interface ChatMessage {
+  id: number | string;  // DB id for seeded, Date.now() string for live
+  role: 'user' | 'agent' | 'tool' | 'system';
+  content: string;
+  comment_type: 'agent' | 'tool' | 'user' | 'system';
+}
+
+// RpcExtensionUIRequest — discriminated union of all extension_ui_request method variants
+export type RpcExtensionUIRequest =
+  | { type: 'extension_ui_request'; id: string; method: 'select'; title: string; options: string[]; allowMultiple?: boolean }
+  | { type: 'extension_ui_request'; id: string; method: 'confirm'; title: string; message: string }
+  | { type: 'extension_ui_request'; id: string; method: 'input'; title: string; placeholder?: string }
+  | { type: 'extension_ui_request'; id: string; method: 'editor'; title: string; prefill?: string };
+
+// AgentEvent — discriminated union of all WS event types from the server
+export type AgentEvent =
+  | { type: 'agent_start' }
+  | { type: 'agent_end'; success: boolean }
+  | { type: 'message_update'; delta: string }
+  | { type: 'message_end'; message: { content: Array<{ type: string; text?: string }> } }
+  | { type: 'tool_execution_start'; toolName: string; arguments: Record<string, unknown> }
+  | { type: 'tool_execution_end'; toolName: string; isError: boolean }
+  | RpcExtensionUIRequest;
+
+// ImageContent — base64-encoded image for inclusion in prompt commands
+export interface ImageContent {
+  type: 'image';
+  source: {
+    type: 'base64';
+    media_type: string;
+    data: string; // raw base64, no data: URI prefix
+  };
+}
+
+// RpcCommand — commands sent from the frontend to the server over WS
+export type RpcCommand =
+  | { type: 'prompt'; message: string; images?: ImageContent[] }
+  | { type: 'abort' }
+  | { type: 'extension_ui_response'; id: string; value?: string; values?: string[]; confirmed?: boolean; cancelled?: boolean };

@@ -53,9 +53,9 @@ CREATE TABLE IF NOT EXISTS task_labels (
 );
 `
 
-// applySchema creates all 5 tables if they don't already exist.
+// applySchema creates all 6 tables if they don't already exist.
 // Safe to call on an existing database — all statements use IF NOT EXISTS.
-// Idempotent ALTER TABLE migrations follow; duplicate-column errors are silently skipped.
+// Idempotent ALTER TABLE migrations follow; duplicate-column and already-exists errors are silently skipped.
 func applySchema(db *sql.DB) error {
 	if _, err := db.Exec(schemaSQL); err != nil {
 		return fmt.Errorf("applySchema: %w", err)
@@ -64,10 +64,22 @@ func applySchema(db *sql.DB) error {
 	migrations := []string{
 		`ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id)`,
 		`ALTER TABLE tasks ADD COLUMN archived  INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE IF NOT EXISTS task_comments (
+			id           INTEGER PRIMARY KEY,
+			task_id      INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+			author       TEXT    NOT NULL DEFAULT '',
+			role         TEXT    NOT NULL DEFAULT 'user',
+			body         TEXT    NOT NULL DEFAULT '',
+			comment_type TEXT    NOT NULL DEFAULT 'user',
+			created_at   INTEGER NOT NULL DEFAULT (unixepoch())
+		)`,
 	}
 	for _, m := range migrations {
 		if _, err := db.Exec(m); err != nil {
 			if strings.Contains(err.Error(), "duplicate column name") {
+				continue
+			}
+			if strings.Contains(err.Error(), "already exists") {
 				continue
 			}
 			return fmt.Errorf("applySchema migration: %w", err)

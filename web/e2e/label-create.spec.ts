@@ -49,10 +49,11 @@ test('create label in modal, assign it, save — chip renders on card', async ({
   const labelBody = await labelResp.json();
   labelId = labelBody.id;
 
-  // Label chip appears in the modal — find the checkbox for our label and check it
-  const labelCheckbox = page.locator(`#label-chips input[value="${labelId}"]`);
-  await expect(labelCheckbox).toBeVisible();
-  await labelCheckbox.check();
+  // Label chip button appears in the modal — click it to select the label
+  // (The button wraps a visually-hidden checkbox; click the visible button directly)
+  const labelBtn = page.locator(`#label-chips button`).filter({ has: page.locator(`input[value="${labelId}"]`) });
+  await expect(labelBtn).toBeVisible();
+  await labelBtn.click();
 
   // Save the modal
   const putPromise = page.waitForResponse(
