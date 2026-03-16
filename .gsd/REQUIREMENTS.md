@@ -270,6 +270,105 @@ This file is the explicit capability and coverage contract for the project.
 - Validation: unmapped
 - Notes: Requires more complex schema. Defer until kanban core is stable. Was R012 in M001 planning; renumbered to R019 in M002 roadmap.
 
+### R027 — Bidirectional Agent WebSocket Communication
+- Class: primary-user-loop
+- Status: active
+- Description: A WebSocket endpoint per task proxies bidirectionally between the browser and the gsd-2 RPC process. Browser sends prompt commands and UI responses; gsd stdout events stream back in real time.
+- Why it matters: The whole agent collaboration model requires bidirectional comms — SSE alone can't send messages back to the agent
+- Source: user
+- Primary owning slice: M004/S01
+- Supporting slices: M004/S02, M004/S03
+- Validation: unmapped
+- Notes: nhooyr.io/websocket v1.8.17 added to go.mod. Replaces the SSE agent_log mechanism for agent events.
+
+### R028 — Task Comments Persistence
+- Class: continuity
+- Status: active
+- Description: All agent turns (completed assistant messages, tool execution summaries) and user messages are stored as task comments in SQLite. Loading a task modal shows the full prior conversation.
+- Why it matters: Conversation history is the audit trail and the resume mechanism — without it, every agent session starts blind
+- Source: user
+- Primary owning slice: M004/S01
+- Supporting slices: M004/S02
+- Validation: unmapped
+- Notes: New `task_comments` table. User can also POST comments manually (UAT notes). comment_type field distinguishes agent/user/system comments.
+
+### R029 — Rich Agent Response Rendering
+- Class: primary-user-loop
+- Status: active
+- Description: Agent messages render as formatted markdown including headers, code blocks, inline code, and unified diff hunks (+ lines green, − lines red). Tool call summaries shown collapsed with expandable detail.
+- Why it matters: Raw JSON lines are unreadable; the value of agent work is only visible when properly rendered
+- Source: user
+- Primary owning slice: M004/S02
+- Supporting slices: none
+- Validation: unmapped
+- Notes: `marked` + `DOMPurify` already in package.json. Diff rendering implemented from scratch (~50 lines).
+
+### R030 — Interactive Prompt Widgets
+- Class: primary-user-loop
+- Status: active
+- Description: When gsd issues an extension_ui_request (select, confirm, input, editor), it renders as an interactive widget in the chat panel. User responds via click or keystroke; response flows back to gsd stdin and conversation continues.
+- Why it matters: GSD asks questions mid-task (planning questions, confirmations, free text). Without UI widget support, the agent hangs indefinitely waiting for stdin.
+- Source: user
+- Primary owning slice: M004/S03
+- Supporting slices: M004/S01
+- Validation: unmapped
+- Notes: Covers select (multi-choice), confirm (yes/no), input (text field), editor (textarea). Timeout + cancelled:true on WS disconnect.
+
+### R031 — Image Paste in Chat Input
+- Class: differentiator
+- Status: active
+- Description: User can paste an image (screenshot, diagram) from clipboard into the chat input. The image is base64-encoded and sent as ImageContent in the prompt command to gsd.
+- Why it matters: Show the agent a screenshot of an error, a design, or a diff — dramatically more efficient than describing it in text
+- Source: user
+- Primary owning slice: M004/S04
+- Supporting slices: none
+- Validation: unmapped
+- Notes: gsd RPC `prompt` command accepts `images?: ImageContent[]`. Paste event → Blob → base64 data URI.
+
+### R032 — Kanban Workflow Automation
+- Class: primary-user-loop
+- Status: active
+- Description: When the agent starts (agent_start event), the task auto-advances from planning → in_progress. When the agent signals done (agent_end event), the task auto-advances to testing. Board broadcasts the update via SSE.
+- Why it matters: The manual workflow loop (create → assign → GSD works → review → done) becomes automatic — the board reflects reality without manual column moves
+- Source: user
+- Primary owning slice: M004/S01
+- Supporting slices: none
+- Validation: unmapped
+- Notes: Existing auto-advance logic in runAgentGoroutine extended. agent_start event triggers the first advance.
+
+### R033 — Chat / Terminal Panel Toggle
+- Class: primary-user-loop
+- Status: active
+- Description: The bottom panel (currently just the terminal) has two tabs: Chat and Terminal. Toggling switches content. Drag-to-resize works identically for both views. Maximize still works.
+- Why it matters: Chat and terminal are both needed during agent work — toggle without losing state in either
+- Source: user
+- Primary owning slice: M004/S02
+- Supporting slices: M004/S04
+- Validation: unmapped
+- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel.
+
+### R034 — Subtask-as-Instructions Prompt Building
+- Class: primary-user-loop
+- Status: active
+- Description: When starting an agent session for a task, the initial prompt includes the task title, description, and an ordered list of subtask titles as the instruction breakdown.
+- Why it matters: Subtasks decompose the milestone; the agent needs that breakdown as context to plan its own execution
+- Source: user
+- Primary owning slice: M004/S04
+- Supporting slices: M004/S01
+- Validation: unmapped
+- Notes: Subtasks fetched from existing child_count / parent_id data. Appended as a markdown list after task description.
+
+### R035 — User-Postable Task Comments
+- Class: primary-user-loop
+- Status: active
+- Description: Users can post plain-text comments on a task (UAT notes, feedback, acceptance decisions). These appear in the comment history alongside agent messages.
+- Why it matters: The handoff loop — user does manual UAT, writes acceptance notes as a comment, those notes become context for the next agent session
+- Source: user
+- Primary owning slice: M004/S01
+- Supporting slices: M004/S02
+- Validation: unmapped
+- Notes: POST /comments endpoint. comment_type = "user". Rendered differently from agent messages in the chat panel.
+
 ## Out of Scope
 
 ### R020 — Email / Push Notifications
@@ -320,6 +419,15 @@ This file is the explicit capability and coverage contract for the project.
 | R024 | quality-attribute | active | M003/S01 | M003/S05 | validated (M003/S01) |
 | R025 | quality-attribute | active | M003/S03 | M003/S04 | validated (M003/S03) |
 | R026 | quality-attribute | active | M003/S02 | none | validated (M003/S02) |
+| R027 | primary-user-loop | active | M004/S01 | M004/S02, S03 | unmapped |
+| R028 | continuity | active | M004/S01 | M004/S02 | unmapped |
+| R029 | primary-user-loop | active | M004/S02 | none | unmapped |
+| R030 | primary-user-loop | active | M004/S03 | M004/S01 | unmapped |
+| R031 | differentiator | active | M004/S04 | none | unmapped |
+| R032 | primary-user-loop | active | M004/S01 | none | unmapped |
+| R033 | primary-user-loop | active | M004/S02 | M004/S04 | unmapped |
+| R034 | primary-user-loop | active | M004/S04 | M004/S01 | unmapped |
+| R035 | primary-user-loop | active | M004/S01 | M004/S02 | unmapped |
 | R018 | differentiator | deferred | none | none | unmapped |
 | R019 | differentiator | deferred | none | none | unmapped |
 | R020 | anti-feature | out-of-scope | none | none | n/a |
@@ -327,7 +435,7 @@ This file is the explicit capability and coverage contract for the project.
 
 ## Coverage Summary
 
-- Active requirements: 22
-- Mapped to slices: 22
-- Validated: 22 (R001–R017, R022, R023, R024, R025, R026)
+- Active requirements: 31
+- Mapped to slices: 31
+- Validated: 22 (R001–R017, R022–R026)
 - Unmapped active requirements: 0

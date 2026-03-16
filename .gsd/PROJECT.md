@@ -110,4 +110,4 @@ See `.gsd/REQUIREMENTS.md` for the explicit capability contract. All 17 active r
   - [x] S02: Vite Scaffold + Go Embed Change — complete (Vite 7.3.1 + Preact scaffold, Go fs.FS embed + SPA routing, CMake pipeline, all proof contracts verified)
   - [x] S03: Core Layout Components — complete (sidebar, session panel, board header, 4-column kanban with task cards + modal stub; 8 E2E tests pass green)
   - [x] S04: Modals, SSE, Drag-Drop, Terminal — complete (TaskModal, LabelManager, SubtaskPanel, AgentPanel, useSSE, useDragDrop, QuakeTerminal, GSDPanel, GSDViewer, lib/markdown.ts; all 16 E2E tests pass green)
-  - [ ] S05: GSD Viewer + Agent + E2E Green
+- [ ] M004: Agent Chat Interface & Kanban Workflow Integration — bidirectional GSD chat panel, persistent comment history, interactive prompt widgets, image paste, diff rendering, kanban workflow automation
