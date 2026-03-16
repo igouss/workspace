@@ -69,6 +69,14 @@ The `useAgentWS` hook currently has a `default: break` for `extension_ui_request
 - [ ] Hook returns `pendingUIRequest` in its return object
 - [ ] `npm run build` exits 0 with 0 warnings
 
+## Observability Impact
+
+- **`pendingUIRequest.value`** — readable from the browser console on the `AgentWSHandle` instance. Returns `null` when idle, a full `RpcExtensionUIRequest` object when a widget is active.
+- **Signal clear is synchronous at send site** — after `sendRef.current` fires `extension_ui_response`, `pendingUIRequest.value` is immediately `null` before the WS frame is queued. No async gap to debug.
+- **TypeScript narrows on `method` field** — calling code that matches `if (req.method === 'select')` gets the exact variant type; wrong field access is a compile error, not a runtime surprise.
+- **Failure state**: if a WS `extension_ui_request` frame arrives but `pendingUIRequest.value` never updates, the `dispatchEvent` case is unreachable — likely because the JSON `type` field doesn't match `'extension_ui_request'` exactly. Confirm via DevTools WS frame inspector.
+- **Diagnostic command**: `npm --prefix web run build 2>&1 | grep -E "error TS|warning"` — zero output means the type plumbing is clean.
+
 ## Verification
 
 ```bash

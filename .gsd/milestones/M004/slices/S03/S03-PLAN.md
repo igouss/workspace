@@ -50,6 +50,25 @@ go test ./...
 npm --prefix web run e2e             # 16/16 green
 ```
 
+### Failure-Path Diagnostics
+
+```bash
+# Inspect pending widget state at runtime — open browser DevTools console:
+#   import { useAgentWS } from '/src/hooks/useAgentWS';
+#   (hook instance) → handle.pendingUIRequest.value
+# Returns null (idle) or RpcExtensionUIRequest object (widget active).
+
+# Confirm extension_ui_request is being set / cleared:
+# Network > WS panel in DevTools — filter frames for "extension_ui_request" and "extension_ui_response"
+# If pendingUIRequest never clears after send: check sendRef path — cmd.type must equal 'extension_ui_response'
+
+# Go test failure diagnosis — print received stdin line:
+go test ./internal/server/... -run TestProjectTaskAgentWS_ExtensionUIRoundTrip -v -timeout 30s 2>&1 | grep -E "FAIL|received|timeout|panic"
+
+# TypeScript type errors (e.g. value narrowing broken):
+npm --prefix web run build 2>&1 | grep -E "error TS|warning"
+```
+
 ## Observability / Diagnostics
 
 - `pendingUIRequest.value` in browser console → `RpcExtensionUIRequest | null` — definitive widget state
@@ -65,7 +84,7 @@ npm --prefix web run e2e             # 16/16 green
 
 ## Tasks
 
-- [ ] **T01: Add RpcExtensionUIRequest type + pendingUIRequest signal to hook** `est:30m`
+- [x] **T01: Add RpcExtensionUIRequest type + pendingUIRequest signal to hook** `est:30m`
   - Why: Establishes the typed contract for `extension_ui_request` events and exposes `pendingUIRequest` signal that T02's widget component consumes. Without this, T02 has no typed signal to read.
   - Files: `web/src/types.ts`, `web/src/hooks/useAgentWS.ts`
   - Do: Add `RpcExtensionUIRequest` discriminated union to `types.ts`; update `AgentEvent` to use it; add `values?: unknown` to `extension_ui_response` in `RpcCommand`; update `AgentWSHandle` interface; add `pendingUIRequestRef` via `useRef(signal(null))` in hook; handle `extension_ui_request` in `dispatchEvent`; clear on `extension_ui_response` in `send`; return the signal

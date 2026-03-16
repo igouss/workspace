@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
-import type { ChatMessage, AgentEvent, RpcCommand } from '../types';
+import type { ChatMessage, AgentEvent, RpcCommand, RpcExtensionUIRequest } from '../types';
 import { getComments, } from '../api';
 import { agentRunning } from '../state';
 
@@ -16,6 +16,8 @@ export interface AgentWSHandle {
   connected: Signal<boolean>;
   /** Send a command to the agent over WS. */
   send: (cmd: RpcCommand) => void;
+  /** Pending extension_ui_request from gsd — null when no widget is active. */
+  pendingUIRequest: Signal<RpcExtensionUIRequest | null>;
 }
 
 // ── Helper: map Comment to ChatMessage ───────────────────────────────────────
@@ -64,14 +66,17 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
   const messagesRef = useRef<Signal<ChatMessage[]> | null>(null);
   const pendingDeltaRef = useRef<Signal<string> | null>(null);
   const connectedRef = useRef<Signal<boolean> | null>(null);
+  const pendingUIRequestRef = useRef<Signal<RpcExtensionUIRequest | null> | null>(null);
 
   if (messagesRef.current === null) messagesRef.current = signal<ChatMessage[]>([]);
   if (pendingDeltaRef.current === null) pendingDeltaRef.current = signal<string>('');
   if (connectedRef.current === null) connectedRef.current = signal<boolean>(false);
+  if (pendingUIRequestRef.current === null) pendingUIRequestRef.current = signal<RpcExtensionUIRequest | null>(null);
 
   const messages = messagesRef.current;
   const pendingDelta = pendingDeltaRef.current;
   const connected = connectedRef.current;
+  const pendingUIRequest = pendingUIRequestRef.current;
 
   // WS ref — mutable, not reactive
   const wsRef = useRef<WebSocket | null>(null);
@@ -184,7 +189,9 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
           pendingToolNameRef.current = '';
           break;
         }
-        // extension_ui_request: no-op in this hook (handled by S03)
+        case 'extension_ui_request':
+          pendingUIRequest.value = evt;
+          break;
         default:
           break;
       }
@@ -192,6 +199,9 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
 
     // ── 4. Stable send function ───────────────────────────────────────────────
     sendRef.current = (cmd: RpcCommand) => {
+      if (cmd.type === 'extension_ui_response') {
+        pendingUIRequest.value = null;
+      }
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(cmd));
@@ -222,5 +232,6 @@ export function useAgentWS(projectName: string, taskId: number): AgentWSHandle {
     pendingDelta,
     connected,
     send: (cmd: RpcCommand) => sendRef.current(cmd),
+    pendingUIRequest,
   };
 }

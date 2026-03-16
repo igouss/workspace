@@ -89,6 +89,13 @@ export interface ChatMessage {
   comment_type: 'agent' | 'tool' | 'user' | 'system';
 }
 
+// RpcExtensionUIRequest — discriminated union of all extension_ui_request method variants
+export type RpcExtensionUIRequest =
+  | { type: 'extension_ui_request'; id: string; method: 'select'; title: string; options: string[]; allowMultiple?: boolean }
+  | { type: 'extension_ui_request'; id: string; method: 'confirm'; title: string; message: string }
+  | { type: 'extension_ui_request'; id: string; method: 'input'; title: string; placeholder?: string }
+  | { type: 'extension_ui_request'; id: string; method: 'editor'; title: string; prefill?: string };
+
 // AgentEvent — discriminated union of all WS event types from the server
 export type AgentEvent =
   | { type: 'agent_start' }
@@ -97,10 +104,10 @@ export type AgentEvent =
   | { type: 'message_end'; message: { content: Array<{ type: string; text?: string }> } }
   | { type: 'tool_execution_start'; toolName: string; arguments: Record<string, unknown> }
   | { type: 'tool_execution_end'; toolName: string; isError: boolean }
-  | { type: 'extension_ui_request'; id: string; method: 'select' | 'confirm' | 'input' | 'editor'; [key: string]: unknown };
+  | RpcExtensionUIRequest;
 
 // RpcCommand — commands sent from the frontend to the server over WS
 export type RpcCommand =
   | { type: 'prompt'; message: string; images?: unknown[] }
   | { type: 'abort' }
-  | { type: 'extension_ui_response'; id: string; value?: unknown; confirmed?: boolean; cancelled?: boolean };
+  | { type: 'extension_ui_response'; id: string; value?: string; values?: string[]; confirmed?: boolean; cancelled?: boolean };
