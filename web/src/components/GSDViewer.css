@@ -4,7 +4,6 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  padding-left: 280px; /* clear fixed sidebar */
 }
 #gsd-viewer-bar {
   padding: 8px 20px;

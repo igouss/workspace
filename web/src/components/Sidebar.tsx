@@ -1,11 +1,13 @@
-import { activeProject, projects, showGSD, switchProject } from '../state';
+import { activeProject, projects, showGSD, switchProject, sidebarCollapsed } from '../state';
 import { SessionPanel } from './SessionPanel';
 import { GSDPanel } from './GSDPanel';
 import './Sidebar.css';
 
 export function Sidebar() {
+  const collapsed = sidebarCollapsed.value;
+
   return (
-    <aside id="sidebar">
+    <aside id="sidebar" class={collapsed ? 'sidebar--collapsed' : undefined}>
       <div id="sidebar-header">
         <span id="app-title">Workspace Manager</span>
         <div id="sidebar-tabs">
@@ -60,6 +62,16 @@ export function Sidebar() {
       >
         <GSDPanel />
       </div>
+
+      {/* Collapse toggle */}
+      <button
+        id="sidebar-collapse-btn"
+        type="button"
+        onClick={() => { sidebarCollapsed.value = !sidebarCollapsed.value; }}
+        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+      >
+        {collapsed ? '›' : '‹'}
+      </button>
     </aside>
   );
 }

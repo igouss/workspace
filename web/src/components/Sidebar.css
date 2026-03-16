@@ -1,16 +1,29 @@
 #sidebar {
-  position: fixed;
-  top: 0;
-  left: 0;
+  position: relative;
+  flex: 0 0 auto;
   width: 280px;
-  height: 100vh;
+  height: 100%;
   z-index: 100;
   background: #252525;
   display: flex;
   flex-direction: column;
   border-right: 1px solid #333;
   overflow: hidden;
+  transition: width 0.15s ease;
 }
+
+#sidebar.sidebar--collapsed {
+  width: 40px;
+  overflow: hidden;
+}
+
+#sidebar.sidebar--collapsed #project-list,
+#sidebar.sidebar--collapsed #session-panel,
+#sidebar.sidebar--collapsed #sidebar-header,
+#sidebar.sidebar--collapsed #gsd-panel {
+  display: none;
+}
+
 #sidebar-header {
   padding: 16px;
   border-bottom: 1px solid #333;
@@ -75,3 +88,23 @@
   font-weight: 600;
 }
 .project-empty { color: #666; font-size: 12px; padding: 8px 4px; text-align: center; }
+
+/* Collapse toggle button — anchored at the bottom of the sidebar */
+#sidebar-collapse-btn {
+  flex-shrink: 0;
+  width: 100%;
+  padding: 8px 0;
+  background: transparent;
+  border: none;
+  border-top: 1px solid #333;
+  color: #888;
+  font-size: 16px;
+  cursor: pointer;
+  text-align: center;
+  transition: color 0.12s, background 0.12s;
+  line-height: 1;
+}
+#sidebar-collapse-btn:hover {
+  color: #ccc;
+  background: #2d2d2d;
+}
