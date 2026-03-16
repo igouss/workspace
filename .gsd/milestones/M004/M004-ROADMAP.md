@@ -53,7 +53,7 @@ This milestone is complete only when all are true:
 
 ## Slices
 
-- [ ] **S01: WebSocket Proxy + Comments + Workflow Backend** `risk:high` `depends:[]`
+- [x] **S01: WebSocket Proxy + Comments + Workflow Backend** `risk:high` `depends:[]`
   > After this: `wscat` connects to `/agent/ws?task=N`, sends `{"type":"prompt","message":"hello"}`, receives agent events streamed as JSON lines; task card auto-moves to in_progress then testing; comments appear in DB via `GET /comments`
 
 - [ ] **S02: Chat Panel + History + Rich Rendering** `risk:medium` `depends:[S01]`

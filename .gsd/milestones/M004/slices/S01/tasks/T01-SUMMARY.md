@@ -68,6 +68,14 @@ Note: the plan's verification command `-run TestComment` uses Go regexp matching
 - **Failure state inspectable:** `TestListComments_TaskIsolation` + `TestListComments_Empty` cover the two main failure modes (wrong-task leak, empty-result nil).
 - **Future diagnostic:** once T03 is done, `GET /api/projects/{name}/tasks/{id}/comments` on a nonexistent task should return 404 — observable via curl.
 
+## Diagnostics
+
+- **Schema present:** `sqlite3 <db_file> ".tables"` → `task_comments` must appear in the list
+- **Migration idempotent:** `go test ./internal/db/... -run TestSchemaIdempotent -v` → applies schema twice, both OK
+- **Comment CRUD:** `go test ./internal/db/... -run "Comment" -v` → 4 tests covering insert, list, empty, isolation
+- **Task isolation:** `TestListComments_TaskIsolation` proves comments from task A never appear in task B queries
+- **Empty-state:** `TestListComments_Empty` proves `ListComments` returns `[]Comment{}` not `nil` on zero rows
+
 ## Deviations
 
 None. Plan followed exactly. The `already exists` guard for `CREATE TABLE IF NOT EXISTS` in migrations was specified in the plan and implemented as written.
