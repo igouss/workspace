@@ -1463,7 +1463,7 @@ func (s *Server) handleProjectTaskAgentWS(w http.ResponseWriter, r *http.Request
 // clientReaderGoroutine reads JSON commands from a WS client and proxies them to gsd stdin.
 // Returns when the WS connection closes or errors.
 func (s *Server) clientReaderGoroutine(conn *websocket.Conn, sess *agentSession) {
-	ctx := conn.CloseRead(context.Background())
+	ctx := context.Background()
 	for {
 		var cmd map[string]any
 		if err := wsjson.Read(ctx, conn, &cmd); err != nil {

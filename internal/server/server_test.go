@@ -1841,3 +1841,63 @@ func TestProjectTaskComments_TaskNotFound(t *testing.T) {
 		t.Errorf("POST missing task: got %d, want 404", postResp.StatusCode)
 	}
 }
+
+// ── S03/T02: Extension UI round-trip tests ────────────────────────────────────
+
+// uiRoundTripGSD emits agent_start, then extension_ui_request, reads one line from stdin
+// (the extension_ui_response), emits agent_end, then exec-sleeps so SIGKILL closes the pipe.
+const uiRoundTripGSD = "#!/bin/sh\n" +
+	"echo '{\"type\":\"agent_start\"}'\n" +
+	"echo '{\"type\":\"extension_ui_request\",\"id\":\"req1\",\"method\":\"select\",\"title\":\"Pick one\",\"options\":[\"a\",\"b\"]}'\n" +
+	"read -r line\n" +
+	"echo '{\"type\":\"agent_end\",\"messages\":[]}'\n" +
+	"exec sleep 100\n"
+
+func TestProjectTaskAgentWS_ExtensionUIRoundTrip(t *testing.T) {
+	ts, srv, database, _ := newAgentTestServer(t)
+	defer ts.Close()
+	srv.AgentCmd = writeFakeGSD(t, uiRoundTripGSD)
+
+	proj, err := database.FindProjectByName("myproj")
+	if err != nil {
+		t.Fatalf("FindProjectByName: %v", err)
+	}
+	task, err := database.CreateTask(proj.ID, "UIRoundTrip", "", "planning", nil, nil, nil)
+	if err != nil {
+		t.Fatalf("CreateTask: %v", err)
+	}
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") +
+		"/workspace/api/projects/myproj/tasks/" + strconv.FormatInt(task.ID, 10) + "/agent/ws"
+	conn := dialWS(t, wsURL)
+	defer conn.CloseNow()
+
+	// Expect agent_start
+	msg1 := readWSEvent(t, conn, 3*time.Second)
+	if msg1["type"] != "agent_start" {
+		t.Errorf("want agent_start, got %q", msg1["type"])
+	}
+
+	// Expect extension_ui_request
+	msg2 := readWSEvent(t, conn, 3*time.Second)
+	if msg2["type"] != "extension_ui_request" {
+		t.Fatalf("want extension_ui_request, got %q", msg2["type"])
+	}
+	if msg2["id"] != "req1" {
+		t.Errorf("want id=req1, got %q", msg2["id"])
+	}
+
+	// Send extension_ui_response
+	resp := map[string]any{"type": "extension_ui_response", "id": "req1", "value": "a"}
+	sendCtx, sendCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer sendCancel()
+	if err := wsjson.Write(sendCtx, conn, resp); err != nil {
+		t.Fatalf("send response: %v", err)
+	}
+
+	// Expect agent_end within 5s
+	msg3 := readWSEvent(t, conn, 5*time.Second)
+	if msg3["type"] != "agent_end" {
+		t.Errorf("want agent_end, got %q", msg3["type"])
+	}
+}

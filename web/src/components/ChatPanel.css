@@ -298,3 +298,85 @@ pre.diff-block .diff-header {
 .chat-btn--abort:hover {
   background: #e74c3c;
 }
+
+/* ── Prompt widget ───────────────────────────────────────────────────────────── */
+
+.prompt-widget {
+  background: var(--surface-2, #1e1e2e);
+  border: 1px solid var(--accent, #7aa2f7);
+  border-radius: 6px;
+  padding: 12px 16px;
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.prompt-widget h4 {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-1, #cdd6f4);
+}
+.prompt-widget p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-2, #a6adc8);
+}
+.prompt-widget-options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.prompt-widget-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.prompt-widget-options label:hover {
+  background: var(--surface-3, #313244);
+}
+.prompt-widget-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.prompt-widget-btn {
+  padding: 4px 12px;
+  border-radius: 4px;
+  border: none;
+  cursor: pointer;
+  font-size: 0.8rem;
+  background: var(--accent, #7aa2f7);
+  color: #1e1e2e;
+}
+.prompt-widget-btn--confirm-no {
+  background: var(--surface-3, #313244);
+  color: var(--text-1, #cdd6f4);
+}
+.prompt-widget-cancel {
+  background: none;
+  border: none;
+  color: var(--text-2, #a6adc8);
+  cursor: pointer;
+  font-size: 0.75rem;
+  text-decoration: underline;
+  padding: 0;
+}
+.prompt-widget-input,
+.prompt-widget-textarea {
+  background: var(--surface-3, #313244);
+  border: 1px solid var(--border, #45475a);
+  border-radius: 4px;
+  color: var(--text-1, #cdd6f4);
+  font-size: 0.85rem;
+  padding: 6px 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.prompt-widget-textarea {
+  min-height: 80px;
+  resize: vertical;
+}

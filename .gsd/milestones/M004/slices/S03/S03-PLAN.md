@@ -91,7 +91,7 @@ npm --prefix web run build 2>&1 | grep -E "error TS|warning"
   - Verify: `npm --prefix web run build` exits 0 with 0 warnings
   - Done when: Build is green; `useAgentWS` return type includes `pendingUIRequest: Signal<RpcExtensionUIRequest | null>`
 
-- [ ] **T02: Build PromptWidget component, CSS, and Go round-trip test** `est:45m`
+- [x] **T02: Build PromptWidget component, CSS, and Go round-trip test** `est:45m`
   - Why: Closes R030 end-to-end — the visible widget renders and responds; the Go test proves the stdin round-trip within 5s. Both halves of the requirement: frontend rendering and backend wiring.
   - Files: `web/src/components/ChatPanel.tsx`, `web/src/components/ChatPanel.css`, `internal/server/server_test.go`
   - Do: Add `PromptWidget` component to `ChatPanel.tsx` (4 render branches, cancel button); wire into `ChatPanelInner` between message list and input; disable `ChatInput` textarea when `pendingUIRequest.value !== null`; add `.prompt-widget` CSS; add `TestProjectTaskAgentWS_ExtensionUIRoundTrip` Go test with a fake gsd script that emits `extension_ui_request`, reads stdin, emits `agent_end`

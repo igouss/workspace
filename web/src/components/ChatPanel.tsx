@@ -1,9 +1,10 @@
 import { useEffect, useRef } from 'preact/hooks';
+import { useSignal } from '@preact/signals';
 import { useAgentWS } from '../hooks/useAgentWS';
 import { activeChatTask, activeProject, agentRunning } from '../state';
 import { postComment } from '../api';
 import { renderMarkdown } from '../lib/markdown';
-import type { Task } from '../types';
+import type { Task, RpcExtensionUIRequest, RpcCommand } from '../types';
 import './ChatPanel.css';
 
 // ── MessageBubble ─────────────────────────────────────────────────────────────
@@ -39,11 +40,12 @@ function MessageBubble({ role, content, pending }: BubbleProps) {
 
 interface ChatInputProps {
   isRunning: boolean;
+  blocked?: boolean;
   onSend: (text: string) => void;
   onAbort: () => void;
 }
 
-function ChatInput({ isRunning, onSend, onAbort }: ChatInputProps) {
+function ChatInput({ isRunning, blocked, onSend, onAbort }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   function handleSend() {
@@ -77,7 +79,7 @@ function ChatInput({ isRunning, onSend, onAbort }: ChatInputProps) {
         class="chat-input-textarea"
         placeholder={isRunning ? 'Agent is running…' : 'Message the agent (Enter to send, Shift+Enter for newline)'}
         rows={1}
-        disabled={isRunning}
+        disabled={isRunning || !!blocked}
         onKeyDown={handleKeyDown}
         onInput={handleInput}
       />
@@ -109,6 +111,152 @@ function ChatInput({ isRunning, onSend, onAbort }: ChatInputProps) {
   );
 }
 
+// ── PromptWidget ──────────────────────────────────────────────────────────────
+
+interface PromptWidgetProps {
+  request: RpcExtensionUIRequest;
+  onRespond: (cmd: RpcCommand) => void;
+}
+
+function PromptWidget({ request, onRespond }: PromptWidgetProps) {
+  function cancel() {
+    onRespond({ type: 'extension_ui_response', id: request.id, cancelled: true });
+  }
+
+  if (request.method === 'select') {
+    if (request.allowMultiple) {
+      // Checkboxes + Submit
+      const selected = useSignal<string[]>([]);
+      function toggleOption(opt: string) {
+        const current = selected.value;
+        selected.value = current.includes(opt)
+          ? current.filter(v => v !== opt)
+          : [...current, opt];
+      }
+      function submit() {
+        onRespond({ type: 'extension_ui_response', id: request.id, values: selected.value });
+      }
+      return (
+        <div class="prompt-widget prompt-widget--select">
+          <h4>{request.title}</h4>
+          <div class="prompt-widget-options">
+            {request.options.map(opt => (
+              <label key={opt}>
+                <input
+                  type="checkbox"
+                  checked={selected.value.includes(opt)}
+                  onChange={() => toggleOption(opt)}
+                />
+                {opt}
+              </label>
+            ))}
+          </div>
+          <div class="prompt-widget-actions">
+            <button class="prompt-widget-btn" type="button" onClick={submit}>Submit</button>
+            <button class="prompt-widget-cancel" type="button" onClick={cancel}>Cancel</button>
+          </div>
+        </div>
+      );
+    }
+    // Radio buttons — single select
+    return (
+      <div class="prompt-widget prompt-widget--select">
+        <h4>{request.title}</h4>
+        <div class="prompt-widget-options">
+          {request.options.map(opt => (
+            <label key={opt}>
+              <input
+                type="radio"
+                name={`pw-${request.id}`}
+                onChange={() => onRespond({ type: 'extension_ui_response', id: request.id, value: opt })}
+              />
+              {opt}
+            </label>
+          ))}
+        </div>
+        <div class="prompt-widget-actions">
+          <button class="prompt-widget-cancel" type="button" onClick={cancel}>Cancel</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (request.method === 'confirm') {
+    return (
+      <div class="prompt-widget prompt-widget--confirm">
+        <h4>{request.title}</h4>
+        <p>{request.message}</p>
+        <div class="prompt-widget-actions">
+          <button
+            class="prompt-widget-btn"
+            type="button"
+            onClick={() => onRespond({ type: 'extension_ui_response', id: request.id, confirmed: true })}
+          >
+            Yes
+          </button>
+          <button
+            class="prompt-widget-btn prompt-widget-btn--confirm-no"
+            type="button"
+            onClick={() => onRespond({ type: 'extension_ui_response', id: request.id, confirmed: false })}
+          >
+            No
+          </button>
+          <button class="prompt-widget-cancel" type="button" onClick={cancel}>Cancel</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (request.method === 'input') {
+    const inputVal = useSignal('');
+    return (
+      <div class="prompt-widget prompt-widget--input">
+        <h4>{request.title}</h4>
+        <input
+          class="prompt-widget-input"
+          type="text"
+          placeholder={request.placeholder ?? ''}
+          value={inputVal.value}
+          onInput={(e) => { inputVal.value = (e.target as HTMLInputElement).value; }}
+        />
+        <div class="prompt-widget-actions">
+          <button
+            class="prompt-widget-btn"
+            type="button"
+            onClick={() => onRespond({ type: 'extension_ui_response', id: request.id, value: inputVal.value })}
+          >
+            Submit
+          </button>
+          <button class="prompt-widget-cancel" type="button" onClick={cancel}>Cancel</button>
+        </div>
+      </div>
+    );
+  }
+
+  // editor
+  const editorVal = useSignal(request.prefill ?? '');
+  return (
+    <div class="prompt-widget prompt-widget--editor">
+      <h4>{request.title}</h4>
+      <textarea
+        class="prompt-widget-textarea"
+        value={editorVal.value}
+        onInput={(e) => { editorVal.value = (e.target as HTMLTextAreaElement).value; }}
+      />
+      <div class="prompt-widget-actions">
+        <button
+          class="prompt-widget-btn"
+          type="button"
+          onClick={() => onRespond({ type: 'extension_ui_response', id: request.id, value: editorVal.value })}
+        >
+          Submit
+        </button>
+        <button class="prompt-widget-cancel" type="button" onClick={cancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
 // ── ChatPanelInner ─────────────────────────────────────────────────────────────
 
 interface InnerProps {
@@ -117,7 +265,7 @@ interface InnerProps {
 }
 
 function ChatPanelInner({ task, project }: InnerProps) {
-  const { messages, pendingDelta, connected, send } = useAgentWS(project, task.id);
+  const { messages, pendingDelta, connected, send, pendingUIRequest } = useAgentWS(project, task.id);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const isRunning = agentRunning.value.has(task.id);
 
@@ -147,6 +295,10 @@ function ChatPanelInner({ task, project }: InnerProps) {
 
   function handleAbort() {
     send({ type: 'abort' });
+  }
+
+  function handleRespond(cmd: RpcCommand) {
+    send(cmd);  // send() already clears pendingUIRequest.value for extension_ui_response
   }
 
   return (
@@ -187,9 +339,15 @@ function ChatPanelInner({ task, project }: InnerProps) {
         <div ref={sentinelRef} class="chat-scroll-sentinel" />
       </div>
 
+      {/* Prompt widget — shown when gsd sends extension_ui_request */}
+      {pendingUIRequest.value && (
+        <PromptWidget request={pendingUIRequest.value} onRespond={handleRespond} />
+      )}
+
       {/* Input */}
       <ChatInput
         isRunning={isRunning}
+        blocked={pendingUIRequest.value !== null}
         onSend={handleSend}
         onAbort={handleAbort}
       />
