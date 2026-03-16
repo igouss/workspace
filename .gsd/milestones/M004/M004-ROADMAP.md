@@ -62,7 +62,7 @@ This milestone is complete only when all are true:
 - [x] **S03: Interactive Prompt Widgets** `risk:medium` `depends:[S02]`
   > After this: When GSD issues a multi-choice prompt or confirmation, a widget renders inline in the chat stream — user clicks an option and gsd continues without breaking the conversation
 
-- [ ] **S04: Image Paste + Subtask Instructions + Panel Polish** `risk:low` `depends:[S02]`
+- [x] **S04: Image Paste + Subtask Instructions + Panel Polish** `risk:low` `depends:[S02]`
   > After this: Paste a screenshot into the chat input → thumbnail preview appears → send → image travels to gsd; drag the panel resize handle to adjust height; subtask titles prepended to agent prompt automatically; all 16 E2E tests green
 
 ## Boundary Map

@@ -322,8 +322,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S04
 - Supporting slices: none
-- Validation: unmapped
-- Notes: gsd RPC `prompt` command accepts `images?: ImageContent[]`. Paste event → Blob → base64 data URI.
+- Validation: validated (M004/S04 — ImageContent interface in types.ts; handlePaste wired in ChatInput with FileReader async base64 encoding; thumbnail strip renders on paste with per-image remove buttons; images spread into RpcCommand on send; npm run build exits 0 zero warnings; 16/16 E2E green)
+- Notes: gsd RPC `prompt` command accepts `images?: ImageContent[]`. Paste event → Blob → base64 data URI. Image-only send (empty text) is supported.
 
 ### R032 — Kanban Workflow Automation
 - Class: primary-user-loop
@@ -344,8 +344,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S02
 - Supporting slices: M004/S04
-- Validation: validated (M004/S02 — Chat|Terminal tab bar live in App.tsx; display:none isolation preserves WS and ttyd iframe across tab switches; terminal-toggle.spec.ts E2E test passes confirming #terminal-area and #terminal-toggle remain functional; bottomPanelTab signal drives tab state)
-- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel. Drag-resize deferred to S04.
+- Validation: validated (M004/S04 — drag-resize handle present with ns-resize cursor; bottomPanelHeight signal drives #bottom-panel inline style; height clamped [100, 800]px; max-height constraint removed from #panel-chat-wrap; 16/16 E2E green)
+- Notes: Panel tab state stored as a signal. Chat panel is task-contextual: clicking a task card focuses it in the chat panel. Drag-resize fully delivered in S04.
 
 ### R034 — Subtask-as-Instructions Prompt Building
 - Class: primary-user-loop
@@ -355,8 +355,8 @@ This file is the explicit capability and coverage contract for the project.
 - Source: user
 - Primary owning slice: M004/S04
 - Supporting slices: M004/S01
-- Validation: unmapped
-- Notes: Subtasks fetched from existing child_count / parent_id data. Appended as a markdown list after task description.
+- Validation: validated (M004/S04 — ListChildTasks in db/tasks.go; firstPromptSent bool on agentSession; check+set inside stdinMu.Lock() prevents race; ## Subtasks markdown prefix prepended to first prompt only; DB error logged and swallowed; go test ./... passes)
+- Notes: Subtasks fetched via ListChildTasks(parentID). Injected as `## Subtasks\n\n- title\n...\n\n` prefix before user message. First-prompt-only gate is race-safe per D078.
 
 ### R035 — User-Postable Task Comments
 - Class: primary-user-loop
@@ -423,10 +423,10 @@ This file is the explicit capability and coverage contract for the project.
 | R028 | continuity | active | M004/S01 | M004/S02 | validated (M004/S01) |
 | R029 | primary-user-loop | active | M004/S02 | none | validated (M004/S02) |
 | R030 | primary-user-loop | active | M004/S03 | M004/S01 | validated (M004/S03) |
-| R031 | differentiator | active | M004/S04 | none | unmapped |
+| R031 | differentiator | active | M004/S04 | none | validated (M004/S04) |
 | R032 | primary-user-loop | active | M004/S01 | none | validated (M004/S01) |
 | R033 | primary-user-loop | active | M004/S02 | M004/S04 | validated (M004/S02) |
-| R034 | primary-user-loop | active | M004/S04 | M004/S01 | unmapped |
+| R034 | primary-user-loop | active | M004/S04 | M004/S01 | validated (M004/S04) |
 | R035 | primary-user-loop | active | M004/S01 | M004/S02 | validated (M004/S01) |
 | R018 | differentiator | deferred | none | none | unmapped |
 | R019 | differentiator | deferred | none | none | unmapped |
@@ -437,5 +437,5 @@ This file is the explicit capability and coverage contract for the project.
 
 - Active requirements: 31
 - Mapped to slices: 31
-- Validated: 29 (R001–R017, R022–R030, R032, R033, R035)
+- Validated: 31 (R001–R017, R022–R035)
 - Unmapped active requirements: 0
